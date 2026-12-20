@@ -86,7 +86,7 @@ namespace FtdModApi
 
     /// <summary>
     /// A keybind registered by a mod. The player can rebind it in the FtdModApi settings window (Keybinds tab); their
-    /// choice is saved to Documents/From The Depths/FtdModApi.keybinds.json. React to it with <see cref="OnPressed"/>,
+    /// choice is saved to FtdModApi.keybinds.json in the game's player folder. React to it with <see cref="OnPressed"/>,
     /// <see cref="Events.Input.KeyPressed"/>, or by checking <see cref="IsHeld"/>.
     /// </summary>
     public sealed class KeyBind
@@ -302,12 +302,29 @@ namespace FtdModApi
             CaptureEndedFrame = Time.frameCount;
         }
 
+        /// <summary>
+        /// True from the Esc press that cancelled a capture until that key has been up for a frame. The game closes windows
+        /// when Esc is released, which is several frames after the press.
+        /// </summary>
+        internal static bool EscapeUsedByCapture { get; private set; }
+
+        private static int _escapeUpFrames;
+
+        private static void TrackCaptureEscape()
+        {
+            if (!EscapeUsedByCapture) return;
+            if (UnityEngine.Input.GetKey(KeyCode.Escape)) _escapeUpFrames = 0;
+            else if (++_escapeUpFrames > 2) EscapeUsedByCapture = false;
+        }
+
         private static void PollCapture()
         {
             var bind = Capturing;
             if (bind == null) return;
             if (UnityEngine.Input.GetKeyDown(KeyCode.Escape))
             {
+                EscapeUsedByCapture = true;
+                _escapeUpFrames = 0;
                 CancelCapture();
                 return;
             }
@@ -347,6 +364,7 @@ namespace FtdModApi
         {
             try
             {
+                TrackCaptureEscape();
                 if (Capturing != null)
                 {
                     PollCapture();

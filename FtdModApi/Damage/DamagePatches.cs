@@ -15,11 +15,11 @@ namespace FtdModApi.Damage
     /// <summary>
     /// The Harmony side of <see cref="DamageApi"/>. Everything here is internal: mods only see the pipelines.
     ///
-    /// Game code this relies on (FtD 4.3.4), found by tracing every damage path in the decompiled source:
+    /// Game code this relies on (FtD 4.4.4), found by tracing every damage path in the decompiled source:
     /// <list type="bullet">
     /// <item>Block.ApplyDamage(IDamageDescription, float): the one place every damage type removes block
-    /// health. It calls IDamageDescription.CalculateDamage(armourClass, health, position) unless a
-    /// precalculated amount is passed (fire damage does this).</item>
+    /// health. It calls IDamageDescription.CalculateDamage(armourClass, health, position, stoppingPower) unless
+    /// a precalculated amount is passed (fire damage does this).</item>
     /// <item>ProjectileImpactState.Reset(kinetic, ap, velocity, gunner): called by the four projectile
     /// pools (APS, CRAM, simple weapons, fragments) every time a projectile is launched. The pool
     /// constructors also call it with 0 damage, which we skip.</item>
@@ -110,7 +110,7 @@ namespace FtdModApi.Damage
                 Id = typeof(TPooled).Name + ".ActivateHere: tag as " + source,
                 FeatureId = Features.ProjectileSource,
                 Required = false,
-                // Exactly one ActivateHere exists on each pooled type in 4.3.4. If an overload is added this
+                // Exactly one ActivateHere exists on each pooled type in 4.4.4. If an overload is added this
                 // throws AmbiguousMatchException, the tag is switched off and the feature reports Degraded.
                 Target = () => typeof(TPooled).GetMethod("ActivateHere", BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly),
                 Prefix = PatchSpec.Hook(typeof(DamagePatches), prefixName),
@@ -126,8 +126,6 @@ namespace FtdModApi.Damage
 
         private static IEnumerable<CodeInstruction> ApplyDamage_Transpiler(IEnumerable<CodeInstruction> instructions)
         {
-            var calculate = AccessTools.Method(typeof(IDamageDescription), nameof(IDamageDescription.CalculateDamage),
-                new[] { typeof(float), typeof(float), typeof(Vector3) });
             var hook = AccessTools.Method(typeof(DamagePatches), nameof(OnBlockDamageCalculated));
             int injected = 0;
 
@@ -137,7 +135,7 @@ namespace FtdModApi.Damage
 
                 // Stack after the call: [damage]. Push the block and the description, call the hook,
                 // and leave the (possibly changed) damage where the game expects it.
-                if (calculate != null && instruction.Calls(calculate))
+                if (IsCalculateDamage(instruction))
                 {
                     yield return new CodeInstruction(OpCodes.Ldarg_0);
                     yield return new CodeInstruction(OpCodes.Ldarg_1);
@@ -148,6 +146,15 @@ namespace FtdModApi.Damage
 
             _calculateDamageInjections = injected;
         }
+
+        // Matched by name: the parameters change between game versions (4.4.4 added stoppingPower), but the hook only
+        // needs the float it returns.
+        private static bool IsCalculateDamage(CodeInstruction instruction)
+            => (instruction.opcode == OpCodes.Callvirt || instruction.opcode == OpCodes.Call)
+               && instruction.operand is MethodInfo m
+               && m.DeclaringType == typeof(IDamageDescription)
+               && m.Name == nameof(IDamageDescription.CalculateDamage)
+               && m.ReturnType == typeof(float);
 
         private static void ApplyDamage_PrecalculatedPrefix(Block __instance, IDamageDescription DD, ref float precalculatedDamage)
         {
@@ -215,16 +222,29 @@ namespace FtdModApi.Damage
         // Damage.ProjectileLaunch / Damage.ProjectileSource
         // =========================================================================================
 
-        [ThreadStatic] private static ProjectileSource _currentSource;
-
-        private static void TagAdvancedCannon(out ProjectileSource __state) { __state = _currentSource; _currentSource = ProjectileSource.AdvancedCannon; }
-        private static void TagCram(out ProjectileSource __state) { __state = _currentSource; _currentSource = ProjectileSource.Cram; }
-        private static void TagSimpleWeapon(out ProjectileSource __state) { __state = _currentSource; _currentSource = ProjectileSource.SimpleWeapon; }
-        private static void TagFragment(out ProjectileSource __state) { __state = _currentSource; _currentSource = ProjectileSource.Fragment; }
-
-        private static void RestoreTag(ProjectileSource __state)
+        // Who is launching on this thread: ActivateHere calls Reset further down the same call stack.
+        private struct LaunchTag
         {
-            _currentSource = __state;
+            public ProjectileSource Source;
+            public IDamageLogger Gunner;
+        }
+
+        [ThreadStatic] private static LaunchTag _launch;
+
+        private static void Tag(ProjectileSource source, IDamageLogger gunner, out LaunchTag previous)
+        {
+            previous = _launch;
+            _launch = new LaunchTag { Source = source, Gunner = gunner };
+        }
+
+        private static void TagAdvancedCannon(IDamageLogger gunner, out LaunchTag __state) => Tag(ProjectileSource.AdvancedCannon, gunner, out __state);
+        private static void TagCram(IDamageLogger gunner, out LaunchTag __state) => Tag(ProjectileSource.Cram, gunner, out __state);
+        private static void TagSimpleWeapon(out LaunchTag __state) => Tag(ProjectileSource.SimpleWeapon, null, out __state);
+        private static void TagFragment(out LaunchTag __state) => Tag(ProjectileSource.Fragment, null, out __state);
+
+        private static void RestoreTag(LaunchTag __state)
+        {
+            _launch = __state;
         }
 
         private static void Reset_Prefix(ref float kineticDamage, ref float armourPiercing, Vector3 velocityVector, IDamageLogger gunner)
@@ -235,7 +255,7 @@ namespace FtdModApi.Damage
             var pipeline = DamageApi.ProjectileLaunch;
             if (pipeline.IsEmpty) return;
 
-            var ctx = ProjectileLaunchContext.Rent(kineticDamage, armourPiercing, velocityVector, gunner, _currentSource);
+            var ctx = ProjectileLaunchContext.Rent(kineticDamage, armourPiercing, velocityVector, gunner ?? _launch.Gunner, _launch.Source);
             try
             {
                 pipeline.Run(ctx);

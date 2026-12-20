@@ -43,7 +43,7 @@ namespace FtdModApi
         public float ArmourClass { get; set; }
 
         /// <summary>
-        /// The game's value: the item's armour class, reduced by fire damage and raised by ring shields.
+        /// The game's value: the item's armour class, reduced by fire damage (and with whatever ring shields still add).
         /// </summary>
         public float OriginalArmourClass { get; private set; }
 
@@ -114,13 +114,137 @@ namespace FtdModApi
         public Block Block { get; private set; }
     }
 
+    /// <summary>
+    /// The stopping power of one block, as the game is about to use it for a hit. Change <see cref="StoppingPower"/>.
+    /// Usually on a worker thread, several at once; the context is reused, so do not keep it.
+    /// </summary>
+    public sealed class StoppingPowerContext
+    {
+        [ThreadStatic] private static StoppingPowerContext _cached;
+
+        private bool _inUse;
+
+        private StoppingPowerContext()
+        {
+        }
+
+        internal static StoppingPowerContext Rent(Block block, float stoppingPower)
+        {
+            var c = _cached != null && !_cached._inUse ? _cached : (_cached == null ? (_cached = new StoppingPowerContext()) : new StoppingPowerContext());
+            c._inUse = true;
+            c.Block = block;
+            c.StoppingPower = stoppingPower;
+            c.OriginalStoppingPower = stoppingPower;
+            return c;
+        }
+
+        internal void Release()
+        {
+            _inUse = false;
+            Block = null;
+        }
+
+        /// <summary>
+        /// The most damage one piercing hit can do to the block before it carries on through. Negative: no limit, so the block
+        /// stops any hit up to its full health (the game's rule for ordinary blocks).
+        /// </summary>
+        public float StoppingPower { get; set; }
+
+        /// <summary>The value in the block's item definition.</summary>
+        public float OriginalStoppingPower { get; private set; }
+
+        public string BlockName => Block?.item?.ComponentId?.Name;
+
+        public Guid BlockGuid => Block?.item?.ComponentId?.Guid ?? Guid.Empty;
+
+        /// <summary>The construct the block belongs to, or null.</summary>
+        public MainConstruct Construct => Block?.MainConstruct as MainConstruct;
+
+        /// <summary>Raw game block. Unstable.</summary>
+        public Block Block { get; private set; }
+    }
+
     /// <summary>Hooks into block properties.</summary>
     public static class BlockApi
     {
         /// <summary>
+        /// Modify any block's stopping power: how much of a piercing hit it can take before the hit carries on through it.
+        /// Feature id: <see cref="Features.BlockStoppingPower"/>. Used for shells, pulsed lasers and particle beams. The block's
+        /// tooltip keeps showing the game's own value. Runs for every hit, so keep modifiers cheap and thread-safe.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// BlockApi.SetStoppingPower("MyMod", "Metal Duct (3x3)", 2000f);
+        /// </code>
+        /// </example>
+        public static ModifierPipeline<StoppingPowerContext> StoppingPower { get; } =
+            new ModifierPipeline<StoppingPowerContext>(Features.BlockStoppingPower);
+
+        /// <summary>
+        /// Convenience: set one block type's stopping power (guid or name). A negative value removes the limit, so the block
+        /// stops any hit up to its full health.
+        /// </summary>
+        public static Registration SetStoppingPower(string modId, string blockGuidOrName, float stoppingPower)
+        {
+            if (float.IsNaN(stoppingPower) || float.IsInfinity(stoppingPower)) throw new ArgumentOutOfRangeException(nameof(stoppingPower));
+            var match = BlockMatcher(blockGuidOrName, 1f);
+            return StoppingPower.Add(modId, ctx => { if (match(ctx.BlockGuid, ctx.BlockName)) ctx.StoppingPower = stoppingPower; }, Priority.Override, $"{blockGuidOrName} stopping power {stoppingPower}");
+        }
+
+        /// <summary>A block's stopping power with every mod's changes; negative when it has no limit.</summary>
+        public static float StoppingPowerOf(Block block)
+            => block?.item == null ? -1f : StoppingPowerFor(block.item.StoppingPower, block);
+
+        /// <summary>Called from patched game code after it reads ItemDefinition.StoppingPower.</summary>
+        public static float StoppingPowerFor(float stoppingPower, Block block)
+        {
+            var pipeline = StoppingPower;
+            if (pipeline.IsEmpty || block == null) return stoppingPower;
+            var ctx = StoppingPowerContext.Rent(block, stoppingPower);
+            try
+            {
+                pipeline.Run(ctx);
+                var v = ctx.StoppingPower;
+                if (float.IsNaN(v) || float.IsInfinity(v)) return stoppingPower;
+                if (v != stoppingPower && ModLog.VerboseEnabled)
+                {
+                    var name = ctx.BlockName ?? ctx.BlockGuid.ToString();
+                    FtdApi.Log.VerboseOnce("block-stopping:" + name, () => $"Block '{name}' stopping power {stoppingPower:0.#} -> {v:0.#} (first change for this block type).");
+                }
+                return v;
+            }
+            finally
+            {
+                ctx.Release();
+            }
+        }
+
+        private static int _stoppingRewrites;
+
+        // "item.StoppingPower" becomes "StoppingPowerFor(item.StoppingPower, this)". The item definition itself is never changed:
+        // the game's mod editor could save it.
+        private static IEnumerable<CodeInstruction> StoppingPower_Transpiler(IEnumerable<CodeInstruction> instructions)
+        {
+            var getter = AccessTools.PropertyGetter(typeof(BrilliantSkies.Modding.Types.ItemDefinition), "StoppingPower");
+            var hook = AccessTools.Method(typeof(BlockApi), nameof(StoppingPowerFor));
+            foreach (var ins in instructions)
+            {
+                yield return ins;
+                if ((ins.opcode == OpCodes.Callvirt || ins.opcode == OpCodes.Call) && Equals(ins.operand, getter))
+                {
+                    _stoppingRewrites++;
+                    yield return new CodeInstruction(OpCodes.Ldarg_0);
+                    yield return new CodeInstruction(OpCodes.Call, hook);
+                }
+            }
+        }
+
+        /// <summary>
         /// Modify any block's armour class. Feature id: <see cref="Features.ArmourClass"/>.
         /// Because the game reads armour class wherever it needs it, this also changes what the block
-        /// tooltip shows ("Armour class boosted from X to Y").
+        /// tooltip shows ("Armour class boosted from X to Y"), and how the damage shed by piercing shells spreads into the
+        /// blocks around the hole. Not used for lasers, which work against a block's fire resistance. Keep modifiers very cheap:
+        /// the game can ask for hundreds of blocks per hit, on several threads at once.
         /// </summary>
         /// <example>
         /// <code>
@@ -234,7 +358,24 @@ namespace FtdModApi
                 Verify = () => _healthRewrites == 2 ? null : $"expected 2 CalculateMaximumHealth calls, found {_healthRewrites}"
             };
 
-            // Block.GetArmourClass() is virtual, but nothing overrides it in 4.3.4, so one postfix covers every block.
+            yield return new PatchSpec
+            {
+                Id = "Block.ApplyDamage / DamageItWouldUse: stopping power modifiers",
+                FeatureId = Features.BlockStoppingPower,
+                Targets = () =>
+                {
+                    _stoppingRewrites = 0;
+                    return new MethodBase[]
+                    {
+                        PatchSpec.Method(typeof(Block), nameof(Block.ApplyDamage), typeof(BrilliantSkies.Ftd.DamageModels.IDamageDescription), typeof(float)),
+                        EventHelpers.Declared(typeof(Block), nameof(Block.DamageItWouldUse))
+                    };
+                },
+                Transpiler = PatchSpec.Hook(typeof(BlockApi), nameof(StoppingPower_Transpiler)),
+                Verify = () => _stoppingRewrites >= 2 ? null : $"expected 2 StoppingPower reads, found {_stoppingRewrites}"
+            };
+
+            // Block.GetArmourClass() is virtual, but nothing overrides it in 4.4.4, so one postfix covers every block.
             yield return new PatchSpec
             {
                 Id = "Block.GetArmourClass: armour class modifiers",

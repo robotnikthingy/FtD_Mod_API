@@ -39,7 +39,16 @@ namespace FtdModApi
             {
                 ExplodeSpec(typeof(AdvPooledProjectile), true, nameof(AdvExplode_Postfix)),
                 ExplodeSpec(typeof(PooledCramProjectile), false, nameof(CramExplode_Postfix)),
-                ExplodeSpec(typeof(PooledProjectile), false, nameof(SimpleExplode_Postfix))
+                ExplodeSpec(typeof(PooledProjectile), false, nameof(SimpleExplode_Postfix)),
+                new PatchSpec
+                {
+                    // A CRAM cluster shell that splits never reaches Explode.
+                    Id = "PooledCramProjectile.Split: Projectiles.Detonated (cluster shells)",
+                    FeatureId = Features.EventProjectiles,
+                    Required = false,
+                    Target = () => EventHelpers.Declared(typeof(PooledCramProjectile), "Split"),
+                    Postfix = PatchSpec.Hook(typeof(Projectiles), nameof(Split_Postfix))
+                }
             });
 
             private static readonly EventHook DamagedHook = new EventHook(Features.EventProjectiles, () => new[]
@@ -166,6 +175,12 @@ namespace FtdModApi
             private static void CramExplode_Postfix(PooledCramProjectile __instance, IAllConstructBlock C, Block B, Func<Vector3> dynamicPoint, ExplosionReason reason, bool __result)
                 => RaiseDetonated(__instance, ProjectileKind.Cram, C, B, dynamicPoint, reason, __result);
 
+            private static void Split_Postfix(PooledCramProjectile __instance, Vector3 position, bool __result)
+            {
+                if (!__result || __instance is null || !Detonated.HasSubscribers) return;
+                Detonated.RaiseOnMainThread(new ProjectileDetonatedEvent(__instance, ProjectileKind.Cram, DetonationReason.ClusterSplit, null, null, position, __instance.Gunner));
+            }
+
             private static void SimpleExplode_Postfix(PooledProjectile __instance, IAllConstructBlock C, Block B, Func<Vector3> dynamicPoint, ExplosionReason reason, bool __result)
                 => RaiseDetonated(__instance, ProjectileKind.Simple, C, B, dynamicPoint, reason, __result);
 
@@ -197,20 +212,23 @@ namespace FtdModApi
                 if (__instance is null || !Damaged.HasSubscribers) return;
                 float after = __instance.Health;
                 if (after >= __state) return; // no damage taken
-                Damaged.RaiseOnMainThread(new ProjectileDamagedEvent(__instance, KindOf(__instance), __state, after, damage?.DamageLogger));
+                // Always queued, also from the main thread: the game holds the munition's damage lock here, and worker threads
+                // shooting at it would wait for the handlers.
+                var e = new ProjectileDamagedEvent(__instance, KindOf(__instance), __state, after, damage?.DamageLogger);
+                MainThread.PostLater(() => Damaged.Raise(e));
             }
 
-            private static void Reflect_Postfix(ShieldProjector __instance, Angle angleOfIncidence, ref bool __result)
+            private static void Reflect_Postfix(ShieldProjector __instance, Angle angleOfIncidence, float ProjectileDiameter, ref bool __result)
             {
                 if (__instance is null || !ShieldHit.HasSubscribers) return;
-                var e = new ShieldHitEvent(__instance, angleOfIncidence.FDeg, __result);
+                var e = new ShieldHitEvent(__instance, angleOfIncidence.FDeg, ProjectileDiameter, __result);
                 ShieldHit.Raise(e);
                 if (e.Reflects && !__result)
                 {
                     // The game only marks the shield as hit (flash, last-hit time) when its own roll reflects.
                     try
                     {
-                        __instance.ShieldClass.HitByProjectile(ShieldProjector.ProbabilityOfReflection(__instance.CurrentStrength, e.AngleOfIncidence));
+                        __instance.ShieldClass.HitByProjectile(e.ReflectionChance);
                     }
                     catch
                     {
@@ -248,6 +266,7 @@ namespace FtdModApi
                     case ExplosionReason.shell_destroyed: return DetonationReason.ShotDown;
                     case ExplosionReason.squash_head: return DetonationReason.SquashHead;
                     case ExplosionReason.ERA_has_exploded_us: return DetonationReason.Era;
+                    case ExplosionReason.target_distance_fuse: return DetonationReason.TargetDistanceFuse;
                     default: return DetonationReason.Other;
                 }
             }
@@ -286,7 +305,11 @@ namespace FtdModApi
         ShotDown,
         SquashHead,
         /// <summary>Set off by explosive reactive armour.</summary>
-        Era
+        Era,
+        /// <summary>CRAM "Distance from target" fuse: went off a set distance short of the target.</summary>
+        TargetDistanceFuse,
+        /// <summary>A CRAM cluster shell split into smaller shells, which detonate on their own later.</summary>
+        ClusterSplit
     }
 
     public sealed class ProjectileHitEvent : GameEvent
@@ -423,10 +446,11 @@ namespace FtdModApi
     /// <summary>A projectile hit a shield. Not cancellable, but <see cref="Reflects"/> can be changed.</summary>
     public sealed class ShieldHitEvent : GameEvent
     {
-        internal ShieldHitEvent(ShieldProjector shield, float angleDegrees, bool reflects)
+        internal ShieldHitEvent(ShieldProjector shield, float angleDegrees, float diameterMm, bool reflects)
         {
             Shield = shield;
             AngleOfIncidence = angleDegrees;
+            ProjectileDiameterMm = diameterMm;
             GameReflects = reflects;
             Reflects = reflects;
         }
@@ -436,6 +460,12 @@ namespace FtdModApi
 
         /// <summary>Angle between the projectile and the shield, in degrees.</summary>
         public float AngleOfIncidence { get; }
+
+        /// <summary>The projectile's diameter in millimetres. Bigger shells are harder to reflect.</summary>
+        public float ProjectileDiameterMm { get; }
+
+        /// <summary>The game's chance (0 to 1) of reflecting this projectile, from its diameter, the angle and the shield's strength.</summary>
+        public float ReflectionChance => ShieldProjector.ProbabilityOfReflection(Shield.CurrentStrength, AngleOfIncidence, ProjectileDiameterMm);
 
         /// <summary>What the game rolled.</summary>
         public bool GameReflects { get; }

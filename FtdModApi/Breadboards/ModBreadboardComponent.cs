@@ -279,6 +279,9 @@ namespace FtdModApi
             {
                 BreadboardComponents.ReportError(this, e);
             }
+            // One missile breadboard runs for every missile in turn. This puts back this missile's own values on outputs Compute
+            // didn't write, as the game's own components do since 4.4.4; otherwise they would keep the previous missile's.
+            if (Board is BrilliantSkies.Ftd.Missiles.Breadboard.MissileBreadboardBoard) KeepOwnOutputs();
             return true;
         }
 

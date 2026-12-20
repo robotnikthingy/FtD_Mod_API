@@ -113,7 +113,8 @@ namespace FtdModApi
     ///   "apsLoaders":     { "Autoloader (8m shells)": 0.9 },
     ///   "apsMaxGaugeMm":  1000,
     ///   "blockHealth":    { "Heavy Armour": 1.25 },
-    ///   "blockArmour":    { "Metal Block": 1.1 }
+    ///   "blockArmour":    { "Metal Block": 1.1 },
+    ///   "blockStoppingPower": { "Metal Duct (3x3)": 2000 }
     /// }
     /// </code>
     /// </para>
@@ -316,6 +317,19 @@ namespace FtdModApi
                         continue;
                     }
                     apply(p.Name, p.Value.Value<float>());
+                    added++;
+                }
+            }
+            if (root["blockStoppingPower"] is JObject stopping)
+            {
+                foreach (var p in stopping.Properties())
+                {
+                    if (p.Value.Type != JTokenType.Float && p.Value.Type != JTokenType.Integer)
+                    {
+                        log.Warning($"{JsonFileName}: blockStoppingPower '{p.Name}' needs a number (the damage one hit can do before it goes through, or -1 for no limit).");
+                        continue;
+                    }
+                    BlockApi.SetStoppingPower(modId, p.Name, p.Value.Value<float>());
                     added++;
                 }
             }
@@ -547,6 +561,37 @@ namespace FtdModApi
 
             foreach (var m in matches) m.DisplayOnInventory = false;
             rule.Outcome = matches.Count == 1 ? "hidden" : $"hidden ({matches.Count} definitions share this name)";
+            if (rule.Kind != RuleKind.HideItem) return;
+
+            // Since 4.4.4 many mirrored blocks sit in a sub menu under their original. With the original hidden they can't be
+            // reached there, but block search would still offer them.
+            var items = configured.Get<ModificationComponentContainerItem>();
+            int mirrored = 0;
+            foreach (var m in matches.OfType<ItemDefinition>())
+            {
+                foreach (var guid in WithMirrorVariants(m, items))
+                {
+                    if (guid == m.ComponentId.Guid) continue;
+                    var variant = items.Find(guid, out bool found);
+                    if (!found || !variant.DisplayOnInventory || ParentGuid(variant) != m.ComponentId.Guid) continue;
+                    variant.DisplayOnInventory = false;
+                    mirrored++;
+                }
+            }
+            if (mirrored > 0) rule.Outcome += $", with {mirrored} mirrored version{(mirrored == 1 ? "" : "s")}";
+        }
+
+        /// <summary>The block (or tab) whose sub menu an item is in.</summary>
+        private static Guid ParentGuid(ItemDefinition item)
+        {
+            try
+            {
+                return item.InventoryTabOrVariantId?.Reference?.Guid ?? Guid.Empty;
+            }
+            catch
+            {
+                return Guid.Empty;
+            }
         }
 
         private static void RebuildPasteRules(Configured configured, bool logProblems)
@@ -596,25 +641,33 @@ namespace FtdModApi
             }
         }
 
+        /// <summary>An item and every item the build mirror can turn it into. With both mirror planes on it can be flipped twice.</summary>
         private static IEnumerable<Guid> WithMirrorVariants(ItemDefinition item, ModificationComponentContainerItem items)
         {
-            yield return item.ComponentId.Guid;
-            foreach (var reference in new[] { item.MirrorLaterialFlipReplacementReference, item.MirrorVerticalFlipReplacementReference })
+            var found = new List<ItemDefinition> { item };
+            var guids = new HashSet<Guid> { item.ComponentId.Guid };
+            for (int i = 0; i < found.Count; i++)
             {
-                Guid guid;
-                try
+                foreach (var reference in new[] { found[i].MirrorLaterialFlipReplacementReference, found[i].MirrorVerticalFlipReplacementReference })
                 {
-                    if (reference == null || !reference.IsValidReference || reference.Reference == null) continue;
-                    guid = reference.Reference.Guid;
+                    Guid guid;
+                    try
+                    {
+                        if (reference == null || !reference.IsValidReference || reference.Reference == null) continue;
+                        guid = reference.Reference.Guid;
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+                    if (guid == Guid.Empty || guids.Contains(guid)) continue;
+                    var variant = items.Find(guid, out bool exists);
+                    if (!exists) continue;
+                    guids.Add(guid);
+                    found.Add(variant);
                 }
-                catch
-                {
-                    continue;
-                }
-                if (guid == Guid.Empty || guid == item.ComponentId.Guid) continue;
-                items.Find(guid, out bool exists);
-                if (exists) yield return guid;
             }
+            return guids;
         }
 
         private static string DescribeMatchProblem(string what, string target, int count)

@@ -12,10 +12,14 @@ namespace FtdModApi
         Other,
         /// <summary>Shells and bullets (APS, CRAM, simple weapons, fragments) penetrating blocks.</summary>
         Kinetic,
-        /// <summary>Rams, collisions, CRAM impact/thumper and hollow-point heads: kinetic damage applied in one go.</summary>
+        /// <summary>
+        /// Rams, collisions, CRAM impact/thumper and hollow-point heads: kinetic damage applied in one go. Also the damage piercing
+        /// shells and particle beams shed into the blocks around their hole (see <see cref="BlockDamageContext.IsPierceShed"/>).
+        /// </summary>
         Crash,
         Explosive,
         Emp,
+        /// <summary>Lasers, including what pulsed lasers shed into the blocks around their hole.</summary>
         Laser,
         Particle,
         Plasma,
@@ -124,15 +128,22 @@ namespace FtdModApi
         {
             get
             {
-                if (!_armourClass.HasValue)
-                {
-                    _armourClass = DamageType == ApiDamageType.Laser
-                        ? Block.item.ExtraSettings.FireResistance
-                        : Block.GetArmourClass();
-                }
+                if (!_armourClass.HasValue) _armourClass = Block.ArmourAgainst(Description.DamageType);
                 return _armourClass.Value;
             }
         }
+
+        /// <summary>
+        /// The most one piercing hit can take from this block before it carries on through, or a negative number when the block has
+        /// no such limit (then it stops any hit up to its full health). Set on large blocks: ducts, drill bits, wheels, big joints.
+        /// </summary>
+        public float StoppingPower => BlockApi.StoppingPowerOf(Block);
+
+        /// <summary>
+        /// True for damage a piercing shell or particle beam shed into nearby blocks instead of carrying it on. It arrives as
+        /// <see cref="ApiDamageType.Crash"/>, a moment after the hit itself.
+        /// </summary>
+        public bool IsPierceShed => Description is KineticDamageDescription k && k.StructuralShock;
 
         /// <summary>The attack's armour piercing value.</summary>
         public float ArmourPierce => Description.ArmourPierce;
@@ -309,8 +320,7 @@ namespace FtdModApi
         public ProjectileSource Source { get; private set; }
 
         /// <summary>
-        /// Who fired it. Only fragments know this at launch; for shells the game attaches the firer a frame later,
-        /// so this is usually null.
+        /// Who fired it. Known for APS, CRAM and fragments; null for simple weapons, where the game attaches the firer later.
         /// </summary>
         public IDamageLogger Attacker { get; private set; }
     }

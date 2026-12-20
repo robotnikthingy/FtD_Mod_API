@@ -3,10 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using BrilliantSkies.Core.JsonPlus.Converters;
-using BrilliantSkies.Core.Serialisation.Bytes;
 using BrilliantSkies.Core.Types;
-using BrilliantSkies.DataManagement.Serialisation;
 using BrilliantSkies.Ftd.Avatar.Build;
 using BrilliantSkies.Ftd.Avatar.Build.UndoRedo;
 using BrilliantSkies.Modding;
@@ -43,7 +40,7 @@ namespace FtdModApi
                 FeatureId = Features.ContentPaste,
                 Target = () => typeof(PrefabCommand).GetConstructor(new[]
                 {
-                    typeof(Blueprint), typeof(AllConstruct), typeof(Vector3i), typeof(Quaternion), typeof(MirrorInfo)
+                    typeof(Blueprint), typeof(AllConstruct), typeof(Vector3i), typeof(Quaternion), typeof(MirrorSet)
                 }),
                 Prefix = PatchSpec.Hook(typeof(PrefabPaste), nameof(PrefabCommandCtor_Prefix))
             };
@@ -142,28 +139,16 @@ namespace FtdModApi
             }
         }
 
+        // RemoveBlocks is the game's own (4.4.4): it re-indexes every per-block array and the packed block settings, and puts new
+        // arrays on the copy, so the original prefab's are never touched.
         private static Blueprint WithoutBlocks(Blueprint prefab, bool[] drop, int kept)
         {
-            int n = drop.Length;
-            var newIndex = new int[n];
-            for (int i = 0, k = 0; i < n; i++) newIndex[i] = drop[i] ? -1 : k++;
-
+            int removed = drop.Length - kept;
             var copy = Clone(prefab);
-            copy.BlockIds = Keep(prefab.BlockIds, drop, kept, nameof(Blueprint.BlockIds));
-            copy.BLP = Keep(prefab.BLP, drop, kept, nameof(Blueprint.BLP));
-            copy.BLR = Keep(prefab.BLR, drop, kept, nameof(Blueprint.BLR));
-            copy.BCI = Keep(prefab.BCI, drop, kept, nameof(Blueprint.BCI));
-            if (prefab.BP1 != null) copy.BP1 = Keep(prefab.BP1, drop, kept, nameof(Blueprint.BP1));
-            if (prefab.BP2 != null) copy.BP2 = Keep(prefab.BP2, drop, kept, nameof(Blueprint.BP2));
-            if (prefab.BlockState != null) copy.BlockState = Keep(prefab.BlockState, drop, kept, nameof(Blueprint.BlockState));
-            copy.BlockData = KeepBlockData(prefab.BlockData, newIndex);
-            copy.BEI = KeepExtraInfo(prefab.BEI, newIndex);
-
-            copy.AliveCount = copy.BlockState == null ? kept : copy.BlockState.Count(s => s == DeadState.Alive);
-            int removed = n - kept;
+            if (copy.RemoveBlocks(drop) != removed || copy.BlockIds.Length != kept)
+                throw new InvalidDataException($"{copy.BlockIds.Length} blocks left, expected {kept}");
             if (prefab.TotalBlockCount >= removed) copy.TotalBlockCount = prefab.TotalBlockCount - removed;
             copy.BytesTransferBlockIdsGuids = null;
-            ResetCostCache(copy);
             return copy;
         }
 
@@ -193,66 +178,6 @@ namespace FtdModApi
             {
                 // Only a cache.
             }
-        }
-
-        private static T[] Keep<T>(T[] source, bool[] drop, int kept, string what)
-        {
-            if (source == null) throw new InvalidDataException(what + " is missing");
-            if (source.Length != drop.Length) throw new InvalidDataException($"{what} has {source.Length} entries for {drop.Length} blocks");
-            var result = new T[kept];
-            for (int i = 0, k = 0; i < source.Length; i++)
-            {
-                if (!drop[i]) result[k++] = source[i];
-            }
-            return result;
-        }
-
-        // Block settings: entries of [3-byte block index][saved data], in block order (written by SuperSaver).
-        private static byte[] KeepBlockData(byte[] data, int[] newIndex)
-        {
-            if (data == null || data.Length == 0) return data;
-            var output = new MemoryStream(data.Length);
-            var loader = new SuperLoader();
-            uint position = 0;
-            while (position < data.Length)
-            {
-                uint start = position;
-                if (start + 3 > data.Length) throw new InvalidDataException("block data ends inside an entry");
-                ulong index = ByteConversion.ConvertOutAnUnsignedInt(data, start, 3);
-                loader.Deserialise(data, ref position, 3);
-                if (position <= start || position > data.Length) throw new InvalidDataException("a block data entry could not be read");
-                if (index < (ulong)newIndex.Length && newIndex[index] >= 0)
-                {
-                    var entry = new byte[position - start];
-                    Buffer.BlockCopy(data, (int)start, entry, 0, entry.Length);
-                    ByteConversion.ConvertInAnUnsignedInt(entry, 0, 3, (ulong)newIndex[index]);
-                    output.Write(entry, 0, entry.Length);
-                }
-            }
-            return output.ToArray();
-        }
-
-        // Extra block info: entries of [block index, length, values...].
-        private static double[] KeepExtraInfo(double[] bei, int[] newIndex)
-        {
-            if (bei == null || bei.Length == 0) return bei;
-            var result = new List<double>(bei.Length);
-            int j = 0;
-            while (j < bei.Length)
-            {
-                if (j + 1 >= bei.Length) throw new InvalidDataException("extra block info ends inside an entry");
-                int index = (int)bei[j];
-                int length = (int)bei[j + 1];
-                if (length < 0 || j + 2 + length > bei.Length) throw new InvalidDataException("extra block info has a bad length");
-                if (index >= 0 && index < newIndex.Length && newIndex[index] >= 0)
-                {
-                    result.Add(newIndex[index]);
-                    result.Add(length);
-                    for (int t = 0; t < length; t++) result.Add(bei[j + 2 + t]);
-                }
-                j += 2 + length;
-            }
-            return result.ToArray();
         }
     }
 }

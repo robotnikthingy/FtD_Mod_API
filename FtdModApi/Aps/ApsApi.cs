@@ -351,7 +351,7 @@ namespace FtdModApi
     /// <summary>One APS loader's timing while modifiers run. Do not keep a reference to the context (it is reused).</summary>
     public sealed class ApsLoaderContext
     {
-        private static readonly ApsLoaderContext Shared = new ApsLoaderContext();
+        [ThreadStatic] private static ApsLoaderContext _cached;
         private bool _inUse;
 
         private ApsLoaderContext()
@@ -360,7 +360,7 @@ namespace FtdModApi
 
         internal static ApsLoaderContext Rent(AdvCannonAutoloader block, ShellRackModelAbstract rack)
         {
-            var c = !Shared._inUse ? Shared : new ApsLoaderContext();
+            var c = _cached != null && !_cached._inUse ? _cached : (_cached == null ? (_cached = new ApsLoaderContext()) : new ApsLoaderContext());
             c._inUse = true;
             c.Block = block;
             c.Kind = block is AdvCannonBeltFeedAutoloader ? ApsLoaderKind.BeltFeed : ApsLoaderKind.Autoloader;

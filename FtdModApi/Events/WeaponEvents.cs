@@ -97,6 +97,14 @@ namespace FtdModApi
                     Target = () => EventHelpers.Declared(typeof(AdvCannonFiringPiece), "MainThreadFireCallback"),
                     Prefix = PatchSpec.Hook(typeof(Aps), nameof(MainThreadFireCallback_Prefix)),
                     Postfix = PatchSpec.Hook(typeof(Aps), nameof(MainThreadFireCallback_Postfix))
+                },
+                new PatchSpec
+                {
+                    // The shell itself: the game's FiredMunitionReturn only remembers the first projectile of a whole salvo.
+                    Id = "AdvProjectilePool.ActivateHere: Aps.ShellFired projectile",
+                    FeatureId = Features.EventAps,
+                    Target = () => EventHelpers.Declared(typeof(AdvProjectilePool), "ActivateHere"),
+                    Postfix = PatchSpec.Hook(typeof(Aps), nameof(PoolActivate_Postfix))
                 }
             });
 
@@ -104,31 +112,53 @@ namespace FtdModApi
             public static EventChannel<ApsShellFiredEvent> ShellFired { get; } = new EventChannel<ApsShellFiredEvent>(
                 "Aps.ShellFired", EventSide.Host, "An APS gun fired a shell.", ShellFiredHook);
 
-            // The game can give up before creating the projectile; the FMR is shared between weapons, so compare before/after.
-            private static void MainThreadFireCallback_Prefix(FiredMunitionReturn FMR, out IProjectileFollow __state)
-            {
-                __state = FMR?.ProjectileFired;
-            }
+            [ThreadStatic] private static AdvPooledProjectile _activated;
 
-            private static void MainThreadFireCallback_Postfix(AdvCannonFiringPiece __instance, FiredMunitionReturn FMR, IDamageLogger logger, ShellModel shellModel, float railDraw, IProjectileFollow __state)
+            private static void PoolActivate_Postfix(AdvPooledProjectile __result) => _activated = __result;
+
+            private static void MainThreadFireCallback_Prefix() => _activated = null;
+
+            private static void MainThreadFireCallback_Postfix(AdvCannonFiringPiece __instance, IDamageLogger logger, ShellModel shellModel, float railDraw)
             {
-                if (__instance == null || !ShellFired.HasSubscribers) return;
-                if (FMR == null || FMR.ProjectileFired == null || ReferenceEquals(FMR.ProjectileFired, __state)) return;
-                ShellFired.Raise(new ApsShellFiredEvent(__instance, shellModel, FMR?.ProjectileFired, logger, railDraw));
+                var projectile = _activated;
+                _activated = null;
+                // The game can give up before creating the projectile.
+                if (__instance == null || projectile == null || !ShellFired.HasSubscribers) return;
+                ShellFired.Raise(new ApsShellFiredEvent(__instance, shellModel, projectile, logger, railDraw));
             }
         }
 
         /// <summary>CRAM cannon events.</summary>
         public static class Cram
         {
+            // Every projectile a CRAM sends out (a shell, a shotgun projectile or a bomblet) goes through FireOne.
+            private static readonly EventHook ReleasedHook = new EventHook(Features.EventCram, () => new[]
+            {
+                new PatchSpec
+                {
+                    Id = "CannonFiringPiece.FireOne: Cram.ProjectileReleased",
+                    FeatureId = Features.EventCram,
+                    Target = () => EventHelpers.Declared(typeof(CannonFiringPiece), "FireOne"),
+                    Postfix = PatchSpec.Hook(typeof(Cram), nameof(FireOne_Postfix))
+                }
+            });
+
+            private static AccessTools.FieldRef<CannonFiringPiece, int> _bombletsInTheChute;
+
             private static readonly EventHook ShellFiredHook = new EventHook(Features.EventCram, () => new[]
             {
                 new PatchSpec
                 {
                     Id = "CannonFiringPiece.MainThreadFire: Cram.ShellFired",
                     FeatureId = Features.EventCram,
-                    Target = () => EventHelpers.Declared(typeof(CannonFiringPiece), "MainThreadFire"),
-                    Postfix = PatchSpec.Hook(typeof(Cram), nameof(MainThreadFire_Postfix))
+                    Target = () =>
+                    {
+                        _bombletsInTheChute = FieldRefs.Get<CannonFiringPiece, int>("_bombletsInTheChute");
+                        return EventHelpers.Declared(typeof(CannonFiringPiece), "MainThreadFire");
+                    },
+                    Prefix = PatchSpec.Hook(typeof(Cram), nameof(MainThreadFire_Prefix)),
+                    Postfix = PatchSpec.Hook(typeof(Cram), nameof(MainThreadFire_Postfix)),
+                    Finalizer = PatchSpec.Hook(typeof(Cram), nameof(MainThreadFire_Finalizer))
                 }
             });
 
@@ -144,19 +174,57 @@ namespace FtdModApi
                 }
             });
 
-            /// <summary>A CRAM cannon fired a shell; the projectile now exists. Main thread. Host.</summary>
+            /// <summary>
+            /// A CRAM cannon fired. Raised once per shot, also when the shot is many projectiles (shotgun barrel, bomb chute): see
+            /// <see cref="CramShellFiredEvent.Projectiles"/>, and <see cref="ProjectileReleased"/> for bomblets that leave the chute
+            /// later. Main thread. Host.
+            /// </summary>
             public static EventChannel<CramShellFiredEvent> ShellFired { get; } = new EventChannel<CramShellFiredEvent>(
-                "Cram.ShellFired", EventSide.Host, "A CRAM cannon fired a shell.", ShellFiredHook);
+                "Cram.ShellFired", EventSide.Host, "A CRAM cannon fired a shell.", ShellFiredHook, ReleasedHook);
+
+            /// <summary>
+            /// One projectile left a CRAM cannon: the shell, or each shotgun projectile and bomblet (up to 32 per shot, bomblets over
+            /// several seconds if the player set a release interval). Main thread. Host.
+            /// </summary>
+            public static EventChannel<CramProjectileEvent> ProjectileReleased { get; } = new EventChannel<CramProjectileEvent>(
+                "Cram.ProjectileReleased", EventSide.Host, "A projectile left a CRAM cannon.", ReleasedHook);
 
             /// <summary>A CRAM cannon finished packing a full shell (it can fire at full strength now). Main thread. Host.</summary>
             public static EventChannel<CramPackedEvent> Packed { get; } = new EventChannel<CramPackedEvent>(
                 "Cram.Packed", EventSide.Host, "A CRAM cannon finished packing a shell.", PackedHook);
 
-            private static void MainThreadFire_Postfix(CannonFiringPiece __instance, FiredMunitionReturn FMR, RailwayGunShellStats shell, IDamageLogger logger)
+            // The projectiles of the shot being fired now (main thread only).
+            private static List<PooledCramProjectile> _shot;
+
+            private static void FireOne_Postfix(CannonFiringPiece __instance, RailwayGunShellStats round, float diameter, IDamageLogger logger, PooledCramProjectile __result)
             {
-                if (__instance == null || !ShellFired.HasSubscribers) return;
-                ShellFired.Raise(new CramShellFiredEvent(__instance, shell, FMR?.ProjectileFired, logger));
+                if (__result == null) return;
+                _shot?.Add(__result);
+                if (ProjectileReleased.HasSubscribers) ProjectileReleased.Raise(new CramProjectileEvent(__instance, __result, round, diameter, logger));
             }
+
+            private static void MainThreadFire_Prefix(CannonFiringPiece __instance, out int __state)
+            {
+                // Bomblets of the previous shot that are still in the chute go out first; they are not part of this shot.
+                __state = 0;
+                _shot = ShellFired.HasSubscribers ? new List<PooledCramProjectile>() : null;
+                if (_shot != null && __instance != null && _bombletsInTheChute != null) __state = Math.Max(0, _bombletsInTheChute(__instance));
+            }
+
+            private static void MainThreadFire_Postfix(CannonFiringPiece __instance, FiredMunitionReturn FMR, RailwayGunShellStats shell, IDamageLogger logger, int __state)
+            {
+                var shot = _shot;
+                _shot = null;
+                if (__instance == null || shot == null || !ShellFired.HasSubscribers) return;
+                if (__state > 0) shot.RemoveRange(0, Math.Min(__state, shot.Count));
+                if (shot.Count == 0) return;
+                // The game's own pick is the one nearest the aim point, but it only remembers the first gun of a salvo.
+                var main = FMR?.ProjectileFired as PooledCramProjectile;
+                if (main == null || !shot.Contains(main)) main = shot[0];
+                ShellFired.Raise(new CramShellFiredEvent(__instance, shell, main, shot, logger));
+            }
+
+            private static void MainThreadFire_Finalizer() => _shot = null;
 
             private static void RunPacking_Prefix(CannonFiringPiece __instance, out float __state)
             {
@@ -175,9 +243,9 @@ namespace FtdModApi
                 {
                     return;
                 }
-                const float tolerance = 0.0001f;
+                float tolerance = Math.Max(0.0001f, max * 1e-5f); // long pack times round more
                 if (max > 0f && __state < max - tolerance && __instance.PackTime >= max - tolerance)
-                    Packed.Raise(new CramPackedEvent(__instance, __instance.PackTime));
+                    Packed.RaiseOnMainThread(new CramPackedEvent(__instance, __instance.PackTime)); // packing runs on a weapon worker thread
             }
         }
 
@@ -232,7 +300,8 @@ namespace FtdModApi
                 CauseSpec("MissileImpactAndTriggering.CheckFuse: detonation cause", typeof(BrilliantSkies.Ftd.Missiles.Blueprints.MissileImpactAndTriggering), "CheckFuse", nameof(Cause_Fuse)),
                 CauseSpec("MissileImpactAndTriggering.OnCollision: detonation cause", typeof(BrilliantSkies.Ftd.Missiles.Blueprints.MissileImpactAndTriggering), "OnCollision", nameof(Cause_Collision)),
                 CauseSpec("MissileInterceptor.Explode: detonation cause", typeof(BrilliantSkies.Ftd.Missiles.Components.MissileInterceptor), "Explode", nameof(Cause_Interceptor)),
-                CauseSpec("MissileBreadboardController.ApplyOutputs: detonation cause", typeof(BrilliantSkies.Ftd.Missiles.Breadboard.MissileBreadboardController), "ApplyOutputs", nameof(Cause_Scripted))
+                CauseSpec("MissileBreadboardController.ApplyOutputs: detonation cause", typeof(BrilliantSkies.Ftd.Missiles.Breadboard.MissileBreadboardController), "ApplyOutputs", nameof(Cause_Scripted)),
+                CauseSpec("LuaBinding.DetonateLuaControlledMissile: detonation cause", typeof(LuaBinding), "DetonateLuaControlledMissile", nameof(Cause_Scripted))
             });
 
             /// <summary>A missile, torpedo or bomb left its launcher (including MIRV warheads). Main thread. All machines.</summary>
@@ -290,7 +359,7 @@ namespace FtdModApi
                 if (missile == null) return;
 
                 DetonationCause cause;
-                if (missile.Health < 1f) cause = DetonationCause.ShotDown;
+                if (missile.ShotDown) cause = DetonationCause.ShotDown; // set by the game just before this call
                 else if (construct != null) cause = DetonatedByProxy ? DetonationCause.Fuse : DetonationCause.Impact;
                 else if (_callerCause != DetonationCause.Other) cause = _callerCause;
                 else if (missile.Blueprint != null && missile.FlightTime > missile.Blueprint.LifeTime) cause = DetonationCause.Expired;
@@ -334,7 +403,7 @@ namespace FtdModApi
         Expired,
         /// <summary>An interceptor missile reached its target.</summary>
         Interceptor,
-        /// <summary>Detonated by a missile breadboard. (Lua and remote-guidance self-destructs currently report Other.)</summary>
+        /// <summary>Detonated by a missile breadboard or a Lua script. (Remote-guidance self-destructs report Other.)</summary>
         Scripted
     }
 
@@ -448,21 +517,56 @@ namespace FtdModApi
 
     public sealed class CramShellFiredEvent : WeaponEventBase
     {
-        internal CramShellFiredEvent(CannonFiringPiece gun, RailwayGunShellStats shell, IProjectileFollow projectile, IDamageLogger gunner) : base(gun)
+        internal CramShellFiredEvent(CannonFiringPiece gun, RailwayGunShellStats shell, PooledCramProjectile projectile, IReadOnlyList<PooledCramProjectile> projectiles, IDamageLogger gunner) : base(gun)
         {
             Gun = gun;
             Shell = shell;
             Projectile = projectile;
+            Projectiles = projectiles;
             Gunner = gunner;
         }
 
         /// <summary>The CRAM firing piece.</summary>
         public CannonFiringPiece Gun { get; }
 
-        /// <summary>The fired shell's stats (after every mod's changes).</summary>
+        /// <summary>
+        /// The fired shell's stats (after every mod's changes). With a shotgun barrel or bomb chute this is the whole shell; each
+        /// projectile carries a share of it.
+        /// </summary>
         public RailwayGunShellStats Shell { get; }
 
+        /// <summary>The projectile in flight, or the one nearest the aim point when there are several.</summary>
         public IProjectileFollow Projectile { get; }
+
+        /// <summary>Every projectile that left the gun with this shot (bomblets still in the chute come later).</summary>
+        public IReadOnlyList<PooledCramProjectile> Projectiles { get; }
+
+        public IDamageLogger Gunner { get; }
+    }
+
+    /// <summary>One projectile left a CRAM cannon.</summary>
+    public sealed class CramProjectileEvent : WeaponEventBase
+    {
+        internal CramProjectileEvent(CannonFiringPiece gun, PooledCramProjectile projectile, RailwayGunShellStats stats, float diameter, IDamageLogger gunner) : base(gun)
+        {
+            Gun = gun;
+            Projectile = projectile;
+            Stats = stats;
+            Diameter = diameter;
+            Gunner = gunner;
+        }
+
+        /// <summary>The CRAM firing piece.</summary>
+        public CannonFiringPiece Gun { get; }
+
+        /// <summary>The projectile (pooled: it is reused once it is gone, so don't keep it). Game object.</summary>
+        public PooledCramProjectile Projectile { get; }
+
+        /// <summary>This projectile's own stats (its share of the shell). Shared by the whole shot: don't change it.</summary>
+        public RailwayGunShellStats Stats { get; }
+
+        /// <summary>This projectile's diameter in metres.</summary>
+        public float Diameter { get; }
 
         public IDamageLogger Gunner { get; }
     }

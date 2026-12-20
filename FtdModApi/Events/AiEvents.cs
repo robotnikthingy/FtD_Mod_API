@@ -65,17 +65,19 @@ namespace FtdModApi
             // ---- channels ----------------------------------------------------------------------------------
 
             /// <summary>
-            /// An AI mainframe started tracking a new target (a craft, or a missile when it targets missiles). Raised the first
-            /// time it sees it, and again after <see cref="TargetLost"/> if it is seen again. Host.
+            /// An AI mainframe started tracking a new target (a craft, or a missile when it targets missiles). Only targets the
+            /// mainframe would attack count, so not wrecks it ignores. Raised the first time it sees it, and again after
+            /// <see cref="TargetLost"/> if it is seen again. Host.
             /// </summary>
             public static EventChannel<AiTargetEvent> TargetSpotted { get; } = new EventChannel<AiTargetEvent>(
                 "Ai.TargetSpotted", EventSide.Host, "An AI mainframe started tracking a target.", TargetHook);
 
             /// <summary>
-            /// An AI mainframe dropped a target: destroyed (<see cref="AiTargetEvent.Destroyed"/>, raised at once), or not
-            /// detected for 4 seconds or no longer attackable (raised 2 seconds later, and not at all if the mainframe picks
-            /// it up again in that time: the game drops and re-adds some targets every update, e.g. wrecks). Not raised when the mainframe itself is destroyed or removed (its
-            /// targets are simply dropped), so watch <see cref="Constructs.Despawned"/> too if you keep a list. Host.
+            /// An AI mainframe dropped a target: destroyed (<see cref="AiTargetEvent.Destroyed"/>, raised at once), no longer
+            /// attackable (a wreck, or captured), or out of sight (the game keeps its track for about 14 seconds after the last
+            /// sensor reading). The last two are raised 2 seconds later, and not at all if the mainframe picks it up again in that
+            /// time. Not raised when the mainframe itself is destroyed or removed (its targets are simply dropped), so watch
+            /// <see cref="Constructs.Despawned"/> too if you keep a list. Host.
             /// </summary>
             public static EventChannel<AiTargetEvent> TargetLost { get; } = new EventChannel<AiTargetEvent>(
                 "Ai.TargetLost", EventSide.Host, "An AI mainframe dropped a target.", TargetHook);
@@ -126,7 +128,7 @@ namespace FtdModApi
                 try
                 {
                     var dict = _targets(__instance);
-                    if (dict == null || !dict.ContainsKey(C)) return; // rejected (bad position)
+                    if (dict == null || !dict.ContainsKey(C)) return; // rejected (bad position, or not something it would attack)
                     var pending = _pendingLost.GetOrCreateValue(__instance);
                     lock (pending)
                     {

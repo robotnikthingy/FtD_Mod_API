@@ -255,7 +255,7 @@ namespace FtdModApi
 
         private static bool ApplyJsonEntry(string modId, string key, JToken token, ModLog log)
         {
-            if (!Exists(key) && IsGameGroup(key))
+            if (!Exists(key) && !Renamed.ContainsKey(key) && IsGameGroup(key))
             {
                 log.Warning($"Tunable '{key}' does not exist in this game build; skipped. See FtdModApi_tunables.txt for valid keys.");
                 return false;
@@ -287,10 +287,33 @@ namespace FtdModApi
             return false;
         }
 
+        // Game values that moved to another name: old key -> new key, and what the old number has to be multiplied by.
+        private static readonly Dictionary<string, (string Key, double Scale)> Renamed = new Dictionary<string, (string, double)>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Laser.APSSmokeAmount"] = ("Laser.ApsSmokePerStandardModule", 1),          // 4.4.4
+            ["Laser.PowerPerCavityEnergy"] = ("Laser.PumpPowerPerCubicMetre", 12)       // 4.4.4: was power / pump rate (30 / 12)
+        };
+
+        /// <summary>Turns an old name of a game value into its current one. False when the key is not an old name.</summary>
+        internal static bool TryRenamed(ref string key, ref double value, bool scale = true)
+        {
+            if (key == null || !Renamed.TryGetValue(key, out var now) || Exists(key) || !Exists(now.Key)) return false;
+            key = now.Key;
+            if (scale) value *= now.Scale;
+            return true;
+        }
+
         private static Registration Contribute(string modId, string key, Op op, double value, int priority)
         {
             if (string.IsNullOrEmpty(modId)) throw new ArgumentException("A mod id is required.", nameof(modId));
             EnsureDiscovered();
+
+            var oldKey = key;
+            if (TryRenamed(ref key, ref value, op != Op.Multiply))
+            {
+                var newKey = key;
+                FtdApi.GetLog(modId).Verbose(() => $"Tunable '{oldKey}' is called '{newKey}' in this game version; the change was applied there.");
+            }
 
             if (double.IsNaN(value) || double.IsInfinity(value))
             {

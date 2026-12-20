@@ -10,7 +10,7 @@ namespace FtdModApi
 {
     /// <summary>
     /// Values the player typed into the settings menu's "Player Value" column. Each one overrides every mod and the
-    /// game (it is applied last, at the highest priority). Saved to Documents/From The Depths/FtdModApi.player.json,
+    /// game (it is applied last, at the highest priority). Saved to FtdModApi.player.json in the game's player folder,
     /// outside the Mods folder so Workshop updates never touch it.
     /// </summary>
     public static class PlayerValues
@@ -115,7 +115,10 @@ namespace FtdModApi
                         FtdApi.Log.Warning($"{FileName}: '{p.Name}' is not a number or true/false; ignored.");
                         continue;
                     }
-                    Set(p.Name, v.Value);
+                    var key = p.Name;
+                    double number = v.Value;
+                    if (Tunables.TryRenamed(ref key, ref number)) FtdApi.Log.Info($"{FileName}: '{p.Name}' is called '{key}' in this game version; your value was moved there.");
+                    Set(key, number);
                     count++;
                 }
             }

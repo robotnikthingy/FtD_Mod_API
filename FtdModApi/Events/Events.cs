@@ -7,7 +7,7 @@ namespace FtdModApi
     /// <summary>
     /// Every game event the API offers, grouped by area: <see cref="Constructs"/>, <see cref="Blocks"/>,
     /// <see cref="Weapons"/>, <see cref="Projectiles"/>, <see cref="Session"/>, <see cref="Players"/>, <see cref="Resources"/>,
-    /// <see cref="Campaign"/>, <see cref="Ai"/>, <see cref="Detection"/>, <see cref="Lua"/>, <see cref="Input"/>, <see cref="Ui"/>, <see cref="Ticks"/>, <see cref="BuildMode"/>. Subscribe with <c>Events.Blocks.Placed.Subscribe("MyMod", e => ...)</c>.
+    /// <see cref="Campaign"/>, <see cref="Ai"/>, <see cref="Detection"/>, <see cref="Hacking"/>, <see cref="Walkers"/>, <see cref="Lua"/>, <see cref="Input"/>, <see cref="Ui"/>, <see cref="Ticks"/>, <see cref="BuildMode"/>. Subscribe with <c>Events.Blocks.Placed.Subscribe("MyMod", e => ...)</c>.
     /// </summary>
     /// <remarks>
     /// <para>"...ing" events (BlockPlacing, ConstructScrapping) are raised before the game acts and can be cancelled.
@@ -154,6 +154,8 @@ namespace FtdModApi
             _ = Campaign.FleetOrdered;
             _ = Ai.TargetSpotted;
             _ = Detection.ContactMade;
+            _ = Hacking.Latched;
+            _ = Walkers.FootPlanted;
             _ = Lua.ScriptError;
             _ = Input.KeyPressed;
             _ = Ui.WindowOpened;

@@ -38,11 +38,12 @@ namespace FtdModApi
                 },
                 new PatchSpec
                 {
-                    // Tags gains made by the once-a-second dump pickup, so they can be told apart from salvage.
-                    Id = "DumpPickupManager.PickupDumpedResources: Resources.Gaining source",
+                    // Tags gains from resource dumps (the once-a-second pickup, and the victor of an off-screen battle taking its
+                    // enemy's dump at once), so they can be told apart from salvage.
+                    Id = "DumpPickupManager.GiveToForce: Resources.Gaining source",
                     FeatureId = Features.EventResources,
                     Required = false,
-                    Target = () => EventHelpers.Declared(typeof(DumpPickupManager), "PickupDumpedResources"),
+                    Target = () => EventHelpers.Declared(typeof(DumpPickupManager), "GiveToForce"),
                     Prefix = PatchSpec.Hook(typeof(Resources), nameof(Pickup_Prefix)),
                     Finalizer = PatchSpec.Hook(typeof(Resources), nameof(Pickup_Finalizer))
                 }

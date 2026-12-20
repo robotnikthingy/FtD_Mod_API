@@ -36,6 +36,8 @@ namespace FtdModApiTest
             ["Missiles"] = "fire missiles at an enemy",
             ["Resources"] = "campaign: gather, transfer or dump resources",
             ["Session"] = "save, load, pause, change game speed, quit",
+            ["Hacking"] = "hit a damaged enemy (under 80% health) with a Hacking cable missile from 50 to 200 m and hold the cable",
+            ["Walkers"] = "spawn a walker with clampy feet, or close a clampy foot on the ground",
             ["Ui"] = "open and close windows; interact with a block (Q)",
             ["Input"] = "press a mod keybind (the report key counts)",
             ["ModNet"] = "multiplayer only: another player with FtdModApi joins or leaves"
@@ -133,6 +135,17 @@ namespace FtdModApiTest
             Observe(ApsApi.LoaderTiming, "ApsApi.LoaderTiming (APS loaders)", "spawn a craft with APS autoloaders");
             Observe(CramApi.ShellStats, "CramApi.ShellStats (CRAM shells)", "spawn a craft with a CRAM cannon and let it load");
             Observe(BlockApi.ArmourClass, "BlockApi.ArmourClass (block armour)", "spawn any craft");
+            Observe(BlockApi.StoppingPower, "BlockApi.StoppingPower (blocks hit)", "hit any craft with a shell");
+            Observe(DamageApi.PierceShed, "DamageApi.PierceShed (armour-piercing shells)", "pierce armour with an APS or CRAM shell",
+                c => Finite(c.Shed) && c.Shed >= 0 ? null : "shed " + c.Shed);
+            Observe(DetectionApi.SignatureRange, "DetectionApi.SignatureRange (being noticed)", "spawn an enemy near a craft with an AI mainframe and sensors",
+                c => Finite(c.Range) && c.Range >= 0 ? null : c.Kind + " range " + c.Range);
+            Observe(SmokeApi.Obscuration, "SmokeApi.Obscuration (smoke in the way)", "fire a laser, or have a camera look at a craft");
+            Observe(CampaignApi.SupplyLine, "CampaignApi.SupplyLine (resource zones)", "play a campaign for a few seconds",
+                c => c.Factor >= 0 && c.Factor <= 1 ? null : "factor " + c.Factor);
+            Observe(HackingApi.Strength, "HackingApi.Strength (hacking)", "hack an enemy craft");
+            Observe(HackingApi.CaptureTime, "HackingApi.CaptureTime (hacking)", "open the Hacking tab of an AI mainframe, or hack a craft",
+                c => Finite(c.Seconds) && c.Seconds > 0 ? null : "seconds " + c.Seconds);
             Observe(BlockApi.MaxHealth, "BlockApi.MaxHealth (block health)", "spawn any craft");
         }
 
@@ -167,7 +180,7 @@ namespace FtdModApiTest
 
         internal static void WatchSaveData()
         {
-            Report.Expect(SaveGroup, "Data written when the game saves", "save a campaign (or wait for an autosave)");
+            Report.Expect(SaveGroup, "Data written when the game saves", "save a campaign or adventure");
             Report.Expect(SaveGroup, "Data read back when that save loads", "save a campaign, then load that save");
             Events.Session.Saving.Subscribe(Plugin.ModId, e =>
             {
@@ -183,6 +196,20 @@ namespace FtdModApiTest
                     Report.Fail(SaveGroup, "Data read back when that save loads", $"slot {e.Slot}: unexpected data \"{data}\"");
                 // null: this save was made without the test mod; keep waiting.
             });
+        }
+
+        // ---- problems tab ------------------------------------------------------------------------------------------
+
+        /// <summary>A check that reports nothing, so the player's Problems tab stays as it is.</summary>
+        internal static void WatchProblems()
+        {
+            const string name = "BuildProblems check runs for the craft being built on";
+            Report.Expect("Building", name, "stay in build mode on a craft for a few seconds");
+            BuildProblems.AddCheck(Plugin.ModId, p =>
+            {
+                if (p.Craft == null) Report.Fail("Building", name, "no craft");
+                else Report.Seen("Building", name, "called");
+            }, "API test check");
         }
 
         // ---- ModNet ------------------------------------------------------------------------------------------------

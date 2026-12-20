@@ -56,7 +56,9 @@ namespace FtdModApi
             /// <summary>
             /// A craft's sensors detected another craft for the first time (this craft had no track on it yet). Raised once
             /// per pair of craft until the target is destroyed. Includes friendly craft its sensors pick up. If a game screen
-            /// (fleet or sensor UI) created the track first, no event is raised for that pair. Host.
+            /// (fleet or sensor UI) created the track first, no event is raised for that pair. Needs an AI mainframe on the craft,
+            /// and is not raised when automatic detection accuracy is set to 100%, because the game then skips the sensors. Not
+            /// raised again when a craft changes side (captured or hacked). Host.
             /// </summary>
             public static EventChannel<ContactEvent> ContactMade { get; } = new EventChannel<ContactEvent>(
                 "Detection.ContactMade", EventSide.Host, "A craft first detected another craft.", ContactHook);
@@ -115,7 +117,7 @@ namespace FtdModApi
             private sealed class WarningOwner
             {
                 public MainConstruct Construct;
-                public readonly Dictionary<int, float> LastReported = new Dictionary<int, float>();
+                public readonly Dictionary<long, float> LastReported = new Dictionary<long, float>();
             }
 
             private static readonly ConditionalWeakTable<MissileWarningManager, WarningOwner> _owners = new ConditionalWeakTable<MissileWarningManager, WarningOwner>();
@@ -126,20 +128,23 @@ namespace FtdModApi
                 MainConstruct found = null;
                 try
                 {
-                    var all = StaticConstructablesManager.Constructables;
-                    for (int i = 0; i < all.Count; i++)
+                    lock (StaticConstructablesManager.LOCK) // several worker threads come here at once
                     {
-                        var c = all[i];
-                        if (c != null && ReferenceEquals(c.MWM, mwm))
+                        var all = StaticConstructablesManager.Constructables;
+                        for (int i = 0; i < all.Count; i++)
                         {
-                            found = c;
-                            break;
+                            var c = all[i];
+                            if (c != null && ReferenceEquals(c.MWM, mwm))
+                            {
+                                found = c;
+                                break;
+                            }
                         }
                     }
                 }
                 catch
                 {
-                    // the list can change under us on a worker thread; try again next time
+                    // try again next time
                 }
                 if (found == null) return null;
                 owner = new WarningOwner { Construct = found };
@@ -162,14 +167,15 @@ namespace FtdModApi
                     var owner = OwnerOf(__instance);
                     if (owner == null) return;
                     float now = (float)_clock.Elapsed.TotalSeconds;
-                    int id = P.UniqueId;
+                    // Pooled shells keep their UniqueId when they are reused, so the key also counts the shot (as the game's does).
+                    long id = MissileWarning.KeyFor(P);
                     lock (owner)
                     {
                         if (owner.LastReported.TryGetValue(id, out float last) && now - last < RepeatSeconds) return;
                         owner.LastReported[id] = now;
                         if (owner.LastReported.Count > 512)
                         {
-                            var stale = new List<int>();
+                            var stale = new List<long>();
                             foreach (var kv in owner.LastReported)
                                 if (now - kv.Value > RepeatSeconds) stale.Add(kv.Key);
                             foreach (var k in stale) owner.LastReported.Remove(k);

@@ -20,7 +20,9 @@ namespace FtdModApi
         }
 
         /// <summary>
-        /// Raised every time the game enters the main menu. Feature id: <see cref="Features.MainMenuEvent"/>.
+        /// Raised every time the main menu appears, once it is on screen (so a window opened here is on top of it). Not raised
+        /// when the launcher goes straight to the designer. For one-time setup use <see cref="WhenMainMenuReady"/>, which runs on
+        /// every launch. Feature id: <see cref="Features.MainMenuEvent"/>.
         /// </summary>
         public static ApiEvent<EventArgs> MainMenuEntered { get; } = new ApiEvent<EventArgs>(Features.MainMenuEvent);
 
@@ -63,6 +65,25 @@ namespace FtdModApi
                 },
                 Postfix = PatchSpec.Hook(typeof(Lifecycle), nameof(StartFromChange_Postfix))
             };
+            yield return new PatchSpec
+            {
+                // Since 4.4.4 the menu opens here, after the loading screen, not in StartFromChange.
+                Id = RevealPatchId,
+                FeatureId = Features.MainMenuEvent,
+                Required = false,
+                Target = () => AccessTools.TypeByName("BrilliantSkies.Ftd.Modes.Changing.MainMenuChangeSequence")
+                    ?.GetMethod("OnWorldRevealed", BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null),
+                Postfix = PatchSpec.Hook(typeof(Lifecycle), nameof(OnWorldRevealed_Postfix))
+            };
+        }
+
+        private const string RevealPatchId = "MainMenuChangeSequence.OnWorldRevealed: main menu on screen";
+
+        private static void OnWorldRevealed_Postfix()
+        {
+            // The launcher's "go straight to the designer" opens the designer from here; the menu is already being left.
+            if (ModeChanger.Instance != null && ModeChanger.Instance.IsChanging) return;
+            MainMenuEntered.Raise(EventArgs.Empty);
         }
 
         private static void StartFromChange_Postfix()
@@ -82,7 +103,11 @@ namespace FtdModApi
                 FtdApi.Log.Verbose(() => $"Main menu reached for the first time; running {pending.Count} WhenMainMenuReady callback(s).");
                 foreach (var p in pending) RunSafely(p.Key, p.Value);
             }
-            MainMenuEntered.Raise(EventArgs.Empty);
+            // Only when the patch above could not be applied: better early than never.
+            bool revealPatched = false;
+            foreach (var r in PatchManager.Results)
+                if (r.Success && r.Id == RevealPatchId) revealPatched = true;
+            if (!revealPatched) MainMenuEntered.Raise(EventArgs.Empty);
         }
 
         private static void RunSafely(string modId, Action action)

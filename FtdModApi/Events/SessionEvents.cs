@@ -23,7 +23,8 @@ namespace FtdModApi
         {
             // ---- hooks -------------------------------------------------------------------------------------
 
-            private static readonly EventHook ModeHook = new EventHook(Features.EventSession, () => new[]
+            // Also used by the save channels and some campaign events: the mode change clears the previous game's state.
+            internal static readonly EventHook ModeHook = new EventHook(Features.EventSession, () => new[]
             {
                 new PatchSpec
                 {
@@ -34,10 +35,12 @@ namespace FtdModApi
                 },
                 new PatchSpec
                 {
-                    Id = "ModeChanger.DoStart: Session.ModeChanged",
+                    // The last step before the loading screen lifts, and where the player's character is placed (4.4.4).
+                    // DoStart runs earlier, when there is no character yet.
+                    Id = "ModeChanger.DoBeforeReveal: Session.ModeChanged",
                     FeatureId = Features.EventSession,
-                    Target = () => EventHelpers.Declared(typeof(ModeChanger), "DoStart"),
-                    Postfix = PatchSpec.Hook(typeof(Session), nameof(DoStart_Postfix))
+                    Target = () => EventHelpers.Declared(typeof(ModeChanger), "DoBeforeReveal"),
+                    Postfix = PatchSpec.Hook(typeof(Session), nameof(DoBeforeReveal_Postfix))
                 }
             });
 
@@ -53,11 +56,22 @@ namespace FtdModApi
                 },
                 new PatchSpec
                 {
-                    Id = "PlanetFileSaveLoad.OpenSaveSlot: Session.Loaded + mod save data",
+                    // Since 4.4.4 the game loads through TryOpenSaveSlot; OpenSaveSlot still exists but nothing calls it.
+                    Id = "PlanetFileSaveLoad.TryOpenSaveSlot: Session.Loaded + mod save data",
                     FeatureId = Features.EventSession,
-                    Target = () => EventHelpers.Declared(typeof(PlanetFileSaveLoad), "OpenSaveSlot"),
+                    Target = () => EventHelpers.Declared(typeof(PlanetFileSaveLoad), "TryOpenSaveSlot"),
                     Prefix = PatchSpec.Hook(typeof(Session), nameof(OpenSaveSlot_Prefix)),
                     Postfix = PatchSpec.Hook(typeof(Session), nameof(OpenSaveSlot_Postfix))
+                },
+                new PatchSpec
+                {
+                    // A save loaded in the multiplayer lobby is read here, without PlanetFileSaveLoad.
+                    Id = "LobbyConnectionAndBasicInfoManager.ServerCode_LoadAMap: mod save data in the lobby",
+                    FeatureId = Features.EventSession,
+                    Required = false,
+                    Target = () => EventHelpers.Declared(typeof(LobbyConnectionAndBasicInfoManager), "ServerCode_LoadAMap"),
+                    Prefix = PatchSpec.Hook(typeof(Session), nameof(LobbyLoad_Prefix)),
+                    Postfix = PatchSpec.Hook(typeof(Session), nameof(LobbyLoad_Postfix))
                 }
             });
 
@@ -101,20 +115,32 @@ namespace FtdModApi
             public static EventChannel<ModeChangeEvent> ModeChanging { get; } = new EventChannel<ModeChangeEvent>(
                 "Session.ModeChanging", EventSide.Local, "The game is about to change mode.", ModeHook);
 
-            /// <summary>The game finished changing mode; the new mode's world and craft are set up. Local.</summary>
+            /// <summary>
+            /// The game finished changing mode: the new mode's world and craft are set up and the player's character is placed
+            /// (on a multiplayer client it can appear a little later). Raised just before the loading screen lifts. A save that
+            /// could not be loaded still raises this, and the game then goes back to the main menu. Local.
+            /// </summary>
             public static EventChannel<ModeChangeEvent> ModeChanged { get; } = new EventChannel<ModeChangeEvent>(
                 "Session.ModeChanged", EventSide.Local, "The game changed mode.", ModeHook);
 
             /// <summary>
-            /// A campaign or adventure game is about to be saved (manual or autosave). Store your mod's data for this save with
-            /// <c>e.Write("MyMod", text)</c> or <see cref="ModSaveData.Set"/>; it is written next to the save. Host.
+            /// A campaign or adventure game is about to be saved. Store your mod's data for this save with
+            /// <c>e.Write("MyMod", text)</c> or <see cref="ModSaveData.Set"/>; it is written next to the save. The save can still
+            /// fail (then <see cref="SaveFailed"/> follows instead of <see cref="Saved"/>, and the slot keeps its old save). Host.
             /// </summary>
             public static EventChannel<GameSavingEvent> Saving { get; } = new EventChannel<GameSavingEvent>(
-                "Session.Saving", EventSide.Host, "The game is about to be saved.", SaveHook);
+                "Session.Saving", EventSide.Host, "The game is about to be saved.", SaveHook, ModeHook);
 
             /// <summary>The game was saved (including mod save data). Host.</summary>
             public static EventChannel<GameSavedEvent> Saved { get; } = new EventChannel<GameSavedEvent>(
-                "Session.Saved", EventSide.Host, "The game was saved.", SaveHook);
+                "Session.Saved", EventSide.Host, "The game was saved.", SaveHook, ModeHook);
+
+            /// <summary>
+            /// The game could not save (<see cref="GameSaveFailedEvent.Problem"/> says why). The save already in that slot, and its
+            /// mod save data, are left as they were. Host.
+            /// </summary>
+            public static EventChannel<GameSaveFailedEvent> SaveFailed { get; } = new EventChannel<GameSaveFailedEvent>(
+                "Session.SaveFailed", EventSide.Host, "The game could not be saved.", SaveHook, ModeHook);
 
             /// <summary>
             /// A saved campaign or adventure game was loaded and its world is set up (raised before the player is placed in
@@ -122,11 +148,12 @@ namespace FtdModApi
             /// <c>e.Read("MyMod")</c> or <see cref="ModSaveData.Get"/>. Host.
             /// </summary>
             public static EventChannel<GameLoadedEvent> Loaded { get; } = new EventChannel<GameLoadedEvent>(
-                "Session.Loaded", EventSide.Host, "A saved game was loaded.", SaveHook);
+                "Session.Loaded", EventSide.Host, "A saved game was loaded.", SaveHook, ModeHook);
 
             /// <summary>
             /// The game was paused (pause key, or a menu that pauses). In practice single player only: multiplayer can't pause.
-            /// Also: leaving a paused game for another mode raises <see cref="Unpaused"/> as the new mode starts. Local.
+            /// Also: leaving a paused game for another mode raises <see cref="Unpaused"/> as the new mode starts. The game's "Step
+            /// forward" key moves a paused game on by one frame without raising <see cref="Unpaused"/>. Local.
             /// </summary>
             public static EventChannel<GameSpeedEvent> Paused { get; } = new EventChannel<GameSpeedEvent>(
                 "Session.Paused", EventSide.Local, "The game was paused.", SpeedHook);
@@ -157,12 +184,62 @@ namespace FtdModApi
                 // A new mode starts with no mod save data; loading a save fills it again (OpenSaveSlot).
                 ModSaveData.Clear();
                 Campaign.ResetGameState();
+                _lobbyLoad = false;
+                if (_lobbyFolder != null && !Net.IsClient && __instance?.CurrentChangeSequence is MultiplayerChangeSequence m && m.IsALoadedMap)
+                {
+                    ModSaveData.ReadFrom(_lobbyFolder);
+                    _lobbyLoad = true;
+                }
                 if (!ModeChanging.HasSubscribers) return;
                 ModeChanging.Raise(new ModeChangeEvent(__instance?.CurrentChangeSequence));
             }
 
-            private static void DoStart_Postfix(ModeChanger __instance)
+            // The save the host loaded in the multiplayer lobby, and whether the running mode change is starting it.
+            private static string _lobbyFolder;
+            private static int _lobbySlot;
+            private static bool _lobbyAdventure;
+            private static bool _lobbyLoad;
+
+            private static void LobbyLoad_Prefix(out object __state) => __state = LobbyInstance();
+
+            private static void LobbyLoad_Postfix(int slot, SaveFileType saveType, object __state)
             {
+                // The method gives up quietly on a bad save; it worked only if the lobby's game was replaced.
+                var now = LobbyInstance();
+                if (now == null || ReferenceEquals(now, __state)) return;
+                try
+                {
+                    _lobbyFolder = BrilliantSkies.Ftd.Planets.Planet.i.File.GetSaveSlotFolder(slot, saveType).FullName;
+                    _lobbySlot = slot;
+                    _lobbyAdventure = saveType == SaveFileType.Adventure;
+                    FtdApi.Log.Verbose(() => $"Save slot {slot} loaded in the lobby; its mod save data is read when the game starts.");
+                }
+                catch (Exception e)
+                {
+                    _lobbyFolder = null;
+                    FtdApi.Log.Warning("Could not find the folder of the save loaded in the lobby: " + e.Message);
+                }
+            }
+
+            private static object LobbyInstance()
+            {
+                try
+                {
+                    return BrilliantSkies.FromTheDepths.Multiplayer.MultiplayerManager.Instance.GameDetails.Instance;
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+
+            private static void DoBeforeReveal_Postfix(ModeChanger __instance)
+            {
+                if (_lobbyLoad)
+                {
+                    _lobbyLoad = false;
+                    if (Loaded.HasSubscribers) Loaded.Raise(new GameLoadedEvent(_lobbySlot, _lobbyAdventure));
+                }
                 if (!ModeChanged.HasSubscribers) return;
                 ModeChanged.Raise(new ModeChangeEvent(__instance?.CurrentChangeSequence));
             }
@@ -172,8 +249,15 @@ namespace FtdModApi
                 if (Saving.HasSubscribers) Saving.Raise(new GameSavingEvent(i, type == SaveFileType.Adventure, saveName));
             }
 
-            private static void SaveToSlot_Postfix(PlanetFile file, int i, SaveFileType type, string saveName)
+            private static void SaveToSlot_Postfix(PlanetFile file, int i, SaveFileType type, string saveName, SaveResult __result)
             {
+                // A refused or failed save leaves the slot's old save in place, so its mod data must stay too.
+                if (__result == null || !__result.Saved)
+                {
+                    FtdApi.Log.Verbose(() => $"The game did not save slot {i} ({__result?.Problem}); mod save data was not written.");
+                    if (SaveFailed.HasSubscribers) SaveFailed.Raise(new GameSaveFailedEvent(i, type == SaveFileType.Adventure, saveName, __result?.Problem));
+                    return;
+                }
                 string folder = null;
                 try
                 {
@@ -204,7 +288,12 @@ namespace FtdModApi
 
             private static void OpenSaveSlot_Postfix(int i, SaveFileType type, bool __result)
             {
-                if (!__result || !Loaded.HasSubscribers) return;
+                if (!__result)
+                {
+                    ModSaveData.Clear(); // the save was refused or damaged: its data belongs to no running game
+                    return;
+                }
+                if (!Loaded.HasSubscribers) return;
                 Loaded.Raise(new GameLoadedEvent(i, type == SaveFileType.Adventure));
             }
 
@@ -313,9 +402,13 @@ namespace FtdModApi
             SaveName = name;
         }
 
-        /// <summary>The save slot (29 is the autosave).</summary>
+        /// <summary>The save slot.</summary>
         public int Slot { get; }
 
+        /// <summary>
+        /// True for campaign slot 29, which the game's developer shortcut uses. The game has no campaign autosave for players, and a
+        /// player can pick slot 29 too, so don't rely on this.
+        /// </summary>
         public bool IsAutosave => !IsAdventure && Slot == 29;
 
         public bool IsAdventure { get; }
@@ -350,6 +443,27 @@ namespace FtdModApi
 
         /// <summary>True when mod save data was written (false if no mod stored any, or writing failed).</summary>
         public bool ModDataWritten { get; }
+    }
+
+    /// <summary>The game refused or failed to save; the slot keeps the save it had.</summary>
+    public sealed class GameSaveFailedEvent : GameEvent
+    {
+        internal GameSaveFailedEvent(int slot, bool adventure, string name, string problem)
+        {
+            Slot = slot;
+            IsAdventure = adventure;
+            SaveName = name;
+            Problem = problem;
+        }
+
+        public int Slot { get; }
+
+        public bool IsAdventure { get; }
+
+        public string SaveName { get; }
+
+        /// <summary>The game's reason, in the player's language. May be empty.</summary>
+        public string Problem { get; }
     }
 
     public sealed class GameLoadedEvent : GameEvent
@@ -419,7 +533,8 @@ namespace FtdModApi
     /// <summary>
     /// Per-save data for mods. Each mod stores one string (JSON, CSV, anything) per save, written to
     /// <c>FtdModApi.moddata.json</c> in the save's folder when the game saves, and read back when that save is loaded.
-    /// Cleared when the game changes mode, so a new game starts empty.
+    /// Cleared when the game changes mode, so a new game starts empty. Before a save's data is replaced or removed, the old file is
+    /// kept beside it as <c>FtdModApi.moddata.json_backup</c>.
     /// </summary>
     /// <example>
     /// <code>
@@ -431,6 +546,9 @@ namespace FtdModApi
     {
         /// <summary>The file name, in each save's folder.</summary>
         public const string FileName = "FtdModApi.moddata.json";
+
+        /// <summary>The previous version of the file, kept in case a save replaced data it should not have.</summary>
+        public const string BackupFileName = FileName + "_backup";
 
         private static readonly object _gate = new object();
         private static readonly Dictionary<string, string> _data = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -471,6 +589,7 @@ namespace FtdModApi
             var path = Path.Combine(folder, FileName);
             try
             {
+                if (File.Exists(path)) File.Copy(path, Path.Combine(folder, BackupFileName), true);
                 if (copy.Count == 0)
                 {
                     if (File.Exists(path)) File.Delete(path); // don't leave stale data from an earlier save in this slot

@@ -3,7 +3,7 @@
   <PropertyGroup>
     <AssemblyName>FtdModApi</AssemblyName>
     <RootNamespace>FtdModApi</RootNamespace>
-    <Version>0.28.1</Version>
+    <Version>0.29.1</Version>
     <Description>Stable modding API for From The Depths, built on Harmony.</Description>
     <FtdModDir>$(FtdModsDir)\FtdModApi</FtdModDir>
   </PropertyGroup>

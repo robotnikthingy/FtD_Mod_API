@@ -49,5 +49,14 @@ namespace FtdModApi
         /// </summary>
         public static ModifierPipeline<ExplosionContext> Explosion { get; } =
             new ModifierPipeline<ExplosionContext>(Features.Explosion);
+
+        /// <summary>
+        /// The damage a piercing shell, pulsed laser or particle beam sheds into the blocks around its hole. You can only lower it.
+        /// The shed damage then arrives through <see cref="Block"/> like any other
+        /// (<see cref="BlockDamageContext.IsPierceShed"/>). Runs for every structural block pierced, on several worker threads at
+        /// once. Feature id: <see cref="Features.PierceShed"/>.
+        /// </summary>
+        public static ModifierPipeline<PierceShedContext> PierceShed { get; } =
+            new ModifierPipeline<PierceShedContext>(Features.PierceShed);
     }
 }

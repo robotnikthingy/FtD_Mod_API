@@ -17,7 +17,7 @@ namespace FtdModApi
     public static class FtdApi
     {
         /// <summary>API version. Minor bumps add features; a major bump means something was removed or changed.</summary>
-        public static Version Version { get; } = new Version(0, 28, 1);
+        public static Version Version { get; } = new Version(0, 29, 1);
 
         /// <summary>Id the API uses for its own log lines and Harmony instance.</summary>
         public const string ModId = "FtdModApi";
@@ -27,7 +27,7 @@ namespace FtdModApi
         /// <summary>True once the API has applied its patches (during its own OnLoad).</summary>
         public static bool IsReady { get; internal set; }
 
-        /// <summary>The game version string the API is running under, e.g. "4.3.4".</summary>
+        /// <summary>The game version string the API is running under, e.g. "4.4.4".</summary>
         public static string GameVersion
         {
             get

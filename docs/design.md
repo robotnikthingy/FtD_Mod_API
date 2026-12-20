@@ -1,3 +1,5 @@
+> **This document describes game 4.3.4.** For what changed in 4.4.4, see the last entry of `catalog.md`.
+>
 > Copy of the claude.ai project doc `claude/ftd-modapi-design.md` (2026-11-05). Its Milestones list stops at v0.15; for v0.16 and later see the status log at the end of `catalog.md`.
 
 # FtdModApi: design notes and game research (FtD 4.3.4)

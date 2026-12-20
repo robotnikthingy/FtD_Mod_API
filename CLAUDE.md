@@ -1,6 +1,6 @@
 # FtdModApi: notes for Claude Code
 
-FtdModApi is a stable modding API for **From The Depths 4.3.4** (Unity, Mono, .NET Framework 4.x). It is a normal
+FtdModApi is a stable modding API for **From The Depths 4.4.4** (Unity 6.3, Mono, .NET Framework 4.x). It is a normal
 FtD plugin built on Harmony. Other mods depend on it instead of writing their own Harmony patches. When a game update
 breaks a patch, only that one feature turns off, and the API reports which.
 
@@ -13,12 +13,12 @@ PC-specific notes (local paths, how the user tests) go in `CLAUDE.local.md`, whi
 | What | Where |
 |---|---|
 | Game DLLs | Steam: `steamapps\common\From The Depths\From_The_Depths_Data\Managed` (default in `Directory.Build.props`; override with `-p:FtdManaged=<path>`) |
-| Game user folder | `Documents\From The Depths\` |
-| Mods (deploy target) | `...\From The Depths\Mods\` (`FtdModApi`, `ExampleBalanceMod`, `FtdModApiTest`) |
-| Game logs | `...\From The Depths\Logs\4.3.4.1_<date>--<time>.txt` (newest = last run) |
+| Game user folder | Since 4.4.4: `AppData\LocalLow\Brilliant Skies\From_The_Depths\`, or the folder named in `Player folder location.txt` there. Before the game's first 4.4.4 start: `Documents\From The Depths\`. `Directory.Build.props` finds it (`FtdUserDir`) |
+| Mods (deploy target) | `<user folder>\Mods\` (`FtdModApi`, `ExampleBalanceMod`, `FtdModApiTest`) |
+| Game logs | `<user folder>\Logs\<version>_<date>--<time>.txt` (newest = last run) |
 | API reports (each launch) | `Mods\FtdModApi\FtdModApi_status.txt`, `_tunables.txt`, `_content.txt`, `_blocks.txt` |
 | Test mod report | `Mods\FtdModApiTest\FtdModApiTest_report.txt` |
-| Player settings | `...\From The Depths\FtdModApi.player.json`, `FtdModApi.keybinds.json` |
+| Player settings | `<user folder>\FtdModApi.player.json`, `FtdModApi.keybinds.json` |
 
 ## Build, deploy, check
 
@@ -29,7 +29,10 @@ dotnet build -c Release                                               # API only
 ```
 
 - **Patch checker:** writes `FtdModApi_patchcheck.txt` in this folder. Exit codes: 0 OK, 1 broken, 2 couldn't run, 3 build failed.
-  - The last result was 173/173 OK on v0.28.1. The test mod adds no new API patches.
+  - The last result was 216/216 OK on v0.29.1 (game 4.4.4). The test mod adds no new API patches.
+  - It also lists missing game members and coverage gaps. **OK only means a patch attaches.** After a game update, also compare every
+    hooked method between the old and new decompiled source, and look for new game code that goes around it (see the v0.29.0 entry
+    in `docs/catalog.md`: several features broke without any patch failing).
   - Run it after every API change that adds or changes patches, and after every game update.
 - **In-game testing:** build, play through the feature, then read the newest log in `Logs\`, plus the status and report files.
 - **Multiplayer:** single player and hosting alone cover everything except a real second player. ModNet peers and
@@ -41,7 +44,8 @@ dotnet build -c Release                                               # API only
   - Folders: `Core` (plugin, features, lifecycle, ModLog, FieldRefs), `Patching` (PatchSpec, PatchManager, PatchChecker), `Pipelines`,
     `Damage`, `Blocks`, `Tunables`, `Settings` (in-game menu), `Content` (hide/replace/prevent paste, ContentIds, ShellParts),
     `Cram`, `Missiles`, `Aps` (shell stats, loaders, gauge cap, payloads), `Events` (Spigot-style events), `Input` (keybinds),
-    `Lua`, `Breadboards`, `Net` (ModNet), `Craft` (CraftData, CraftModules).
+    `Lua`, `Breadboards`, `Net` (ModNet), `Craft` (CraftData, CraftModules),
+    `Systems` (hacking, smoke, detection, supply lines, Problems tab).
 - `Examples/ExampleBalanceMod`: uses only the API, deployed with `-p:DeployExamples=true`.
 - `Examples/ExampleDataOnlyMod`: JSON only.
 - `TestMod/FtdModApiTest`: the API test mod, deployed with `-p:DeployTestMod=true`.
@@ -56,6 +60,7 @@ dotnet build -c Release                                               # API only
   - Never remove item definitions: unknown guids silently become a placeholder block. Hide or replace instead.
   - Saved modded numbers come from `ContentIds` (a stable hash). Never change an id or a hash.
   - A missing mod must leave designs loadable. Test that round trip (remove the mod, load, re-save, add it back) for anything that saves data.
+  - Never add values to enums the game saves, and never raise a cancellable event after the game has already removed something.
 - **The API alone must never change gameplay.** Examples and the test mod are opt-in builds. The Workshop release ships the API only.
 - **Patches are data**: one `PatchSpec` per patch (`Id`, `FeatureId`, `Required`, `Target`/`Targets`, hooks, `Verify`).
   - A failing patch only turns off its feature (Unavailable for required, Degraded for optional).
@@ -77,7 +82,7 @@ dotnet build -c Release                                               # API only
 - **Versions:** bump on every change, in all three places: `FtdModApi/FtdApi.cs`, `FtdModApi/FtdModApi.csproj` and
   `FtdModApi/ModFiles/plugin.json`.
   - Bump the example's `FtdApi.Require` only when it uses new API.
-  - The current API version is **0.28.1**.
+  - The current API version is **0.29.1**.
 - **Docs:** after each step, update `README.md` (feature section + table) and append a short dated entry to `docs/catalog.md`.
 - **Never commit** game DLLs or decompiled game source.
 
@@ -90,18 +95,19 @@ dotnet build -c Release                                               # API only
 - **Known game errors (not ours):** a `Force.GetBoundingBox` NRE with resource gatherers, and a FleetMovement NRE.
   "Change sync not enabled" warnings come from the game's breadboard code.
 
-## Status (2026-11-05)
+## Status (2026-12-20)
 
-Verified in game: everything up to and including **v0.28.1**:
+**v0.29.0 had its first run on game 4.4.4** with the test mod: 177 passed, 1 failed, 57 not seen yet, all 216 patches and 61 features on.
+v0.29.1 fixes the failure and one misleading event, and has not been run yet. What the run did and did not cover is at the end of
+`docs/catalog.md`. Verified in game on 4.3.4: everything up to and including **v0.28.1**:
 - the event system (constructs, blocks, weapons, projectiles, session, players, resources, campaign, AI, detection, UI, input, Lua);
 - breadboard components, ModNet (single player and hosting alone), craft data and modules (including campaign save/reload);
 - the offline patch checker, prevent-paste and custom APS payloads.
 
 **Next steps, in order:**
-1. **API test mod (FtdModApiTest 1.0.0)** builds cleanly (2026-11-07: 0 errors, 0 warnings) but has **not been run in game yet**.
-   1. Build with `-p:DeployExamples=true -p:DeployTestMod=true`.
-   2. Launch to the main menu, then the designer: spawn Trenton plus an enemy, fight, enter and leave build mode, open an APS ammo customiser, press Ctrl+Shift+T, quit.
-   3. Read `FtdModApiTest_report.txt` and the log.
+1. **Second run on 4.4.4 (v0.29.1)** for what the first one did not reach: the APS ammo customiser and a fired test shell, hacking, walkers,
+   a breadboard and a Lua box, pasting a prefab, armour refit and replace with undo, and a campaign battle.
+   Build with `-p:DeployExamples=true -p:DeployTestMod=true`, then read `FtdModApiTest_report.txt` and the log.
    - The two "expected-failure test" errors in the log are intended.
    - Remaining "not seen yet" items should be ones that only campaign or multiplayer can trigger.
 2. **Steam Workshop release, API only.** Check `plugin.json`/`header.header`, the README for players, and that the examples and test mod are excluded.

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using BrilliantSkies.Core.Id;
 using BrilliantSkies.Core.Types;
 using BrilliantSkies.Ftd.Avatar;
@@ -116,7 +117,8 @@ namespace FtdModApi
                     Id = "PrefabSaveAndLoad.PlacePrefab: Players.PrefabPlacing",
                     FeatureId = Features.EventPlayers,
                     Target = () => EventHelpers.Declared(typeof(PrefabSaveAndLoad), "PlacePrefab"),
-                    Prefix = PatchSpec.Hook(typeof(Players), nameof(PlacePrefab_Prefix))
+                    Prefix = PatchSpec.Hook(typeof(Players), nameof(PlacePrefab_Prefix)),
+                    Finalizer = PatchSpec.Hook(typeof(Players), nameof(PlacePrefab_Finalizer))
                 },
                 new PatchSpec
                 {
@@ -184,7 +186,8 @@ namespace FtdModApi
 
             /// <summary>A prefab was placed on a construct. All machines.</summary>
             public static EventChannel<PrefabPlacedEvent> PrefabPlaced { get; } = new EventChannel<PrefabPlacedEvent>(
-                "Players.PrefabPlaced", EventSide.All, "A prefab was placed.", PrefabHook);
+                "Players.PrefabPlaced", EventSide.All,
+                "A prefab was placed. Undoing an erase isn't reported, except in multiplayer, where it looks like a prefab named 'temp'.", PrefabHook);
 
             /// <summary>
             /// A chat message is about to be sent (by the local player, or relayed by the host for a client). Change
@@ -276,8 +279,14 @@ namespace FtdModApi
                 SeatLeft.Raise(new SeatEvent(PlayerOf(__instance), chair));
             }
 
+            // The game undoes an erase by pasting the erased blocks back as a prefab named "temp". That isn't a placed prefab.
+            [ThreadStatic] private static bool _restoring;
+
+            private static void PlacePrefab_Finalizer() => _restoring = false;
+
             private static bool PlacePrefab_Prefix(Blueprint PREFAB, AllConstruct C, Vector3i LP, ObjectId team, PrefabCommand source)
             {
+                _restoring = source == null;
                 // Undo of erase/prefab/disconnect commands also goes through here (with no source command): never cancel those.
                 if (PREFAB == null || C == null || source == null || !PrefabPlacing.HasSubscribers) return true;
                 var e = new PrefabPlacingEvent(PREFAB, C, LP, team);
@@ -285,10 +294,11 @@ namespace FtdModApi
                 return !e.IsCancelled;
             }
 
-            private static void PlacePrefabLocal_Postfix(Blueprint PREFAB, AllConstruct C, Vector3i LP, ObjectId team, ref IList<Vector3i> placedBlocks)
+            private static void PlacePrefabLocal_Postfix(Blueprint PREFAB, AllConstruct C, Vector3i LP, ObjectId team,
+                ref IList<(AllConstruct Construct, Vector3i Pos)> placedBlocks)
             {
-                if (PREFAB == null || C == null || !PrefabPlaced.HasSubscribers) return;
-                PrefabPlaced.Raise(new PrefabPlacedEvent(PREFAB, C, LP, team, placedBlocks?.Count ?? 0));
+                if (PREFAB == null || C == null || _restoring || !PrefabPlaced.HasSubscribers) return;
+                PrefabPlaced.Raise(new PrefabPlacedEvent(PREFAB, C, LP, team, placedBlocks?.Count ?? 0, placedBlocks?.Count(b => b.Construct != C) ?? 0));
             }
 
             private static bool ChatSend_Prefix(string name, ref string messageToSend, ChatMode mode, IConnectionData sender)
@@ -424,13 +434,14 @@ namespace FtdModApi
 
     public sealed class PrefabPlacedEvent : GameEvent
     {
-        internal PrefabPlacedEvent(Blueprint prefab, AllConstruct construct, Vector3i position, ObjectId team, int blocksPlaced)
+        internal PrefabPlacedEvent(Blueprint prefab, AllConstruct construct, Vector3i position, ObjectId team, int blocksPlaced, int blocksOnMirrorTwins)
         {
             Prefab = prefab;
             Construct = construct;
             LocalPosition = position;
             Team = team;
             BlocksPlaced = blocksPlaced;
+            BlocksOnMirrorTwins = blocksOnMirrorTwins;
         }
 
         public Blueprint Prefab { get; }
@@ -444,8 +455,14 @@ namespace FtdModApi
 
         public ObjectId Team { get; }
 
-        /// <summary>How many blocks the prefab placed.</summary>
+        /// <summary>How many blocks the prefab placed, mirrored copies included.</summary>
         public int BlocksPlaced { get; }
+
+        /// <summary>
+        /// How many of <see cref="BlocksPlaced"/> went onto the mirror twin of <see cref="Construct"/> (pasting on a turret,
+        /// spin block or piston with the build mirror on also builds on the one on the other side).
+        /// </summary>
+        public int BlocksOnMirrorTwins { get; }
     }
 
     public sealed class ChatSendingEvent : CancellableEvent

@@ -1,7 +1,7 @@
 {
   "name": "ExampleBalanceMod",
   "version": "0.1.0",
-  "gameversion": "4.3.4",
+  "gameversion": "4.4.4",
   "depends": ["FtdModApi"],
   "conflicts": [],
   "filename": "ExampleBalanceMod.dll"

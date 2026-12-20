@@ -15,7 +15,19 @@
     <NoWarn>$(NoWarn);CS1591</NoWarn>
 
     <FtdManaged Condition="'$(FtdManaged)' == ''">C:\Program Files (x86)\Steam\steamapps\common\From The Depths\From_The_Depths_Data\Managed</FtdManaged>
-    <FtdModsDir Condition="'$(FtdModsDir)' == ''">$([System.Environment]::GetFolderPath(SpecialFolder.MyDocuments))\From The Depths\Mods</FtdModsDir>
+
+    <!--
+      The game's player folder (designs, saves, Mods). Since 4.4.4 the game moves it out of Documents on its first start:
+      to AppData\LocalLow, or to a folder the player picks, which it remembers in "Player folder location.txt" there.
+      Until then (no marker file yet) everything is still in Documents. Override with -p:FtdUserDir=<path>.
+    -->
+    <_FtdLocalLow>$([System.Environment]::GetFolderPath(SpecialFolder.UserProfile))\AppData\LocalLow\Brilliant Skies\From_The_Depths</_FtdLocalLow>
+    <_FtdChosenFile>$(_FtdLocalLow)\Player folder location.txt</_FtdChosenFile>
+    <_FtdChosenDir Condition="Exists('$(_FtdChosenFile)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_FtdChosenFile)')), '[^\r\n]+').Value.Trim())</_FtdChosenDir>
+    <FtdUserDir Condition="'$(FtdUserDir)' == '' and '$(_FtdChosenDir)' != '' and Exists('$(_FtdChosenDir)')">$(_FtdChosenDir)</FtdUserDir>
+    <FtdUserDir Condition="'$(FtdUserDir)' == '' and Exists('$(_FtdLocalLow)\Copied from Documents.txt')">$(_FtdLocalLow)</FtdUserDir>
+    <FtdUserDir Condition="'$(FtdUserDir)' == ''">$([System.Environment]::GetFolderPath(SpecialFolder.MyDocuments))\From The Depths</FtdUserDir>
+    <FtdModsDir Condition="'$(FtdModsDir)' == ''">$(FtdUserDir)\Mods</FtdModsDir>
 
     <!-- Set to false to build without copying into the game's Mods folder. -->
     <FtdDeploy Condition="'$(FtdDeploy)' == ''">true</FtdDeploy>

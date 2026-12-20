@@ -141,8 +141,26 @@ namespace FtdModApi
                     FeatureId = Features.EventSubconstructs,
                     Target = () => EventHelpers.Declared(typeof(ConstructBasics), "InitialiseSubConstructable"),
                     Postfix = PatchSpec.Hook(typeof(Constructs), nameof(InitialiseSubConstructable_Postfix))
+                },
+                new PatchSpec
+                {
+                    Id = "BuildChecks.AddSubConstruct: a saved sub-object placed by a player",
+                    FeatureId = Features.EventSubconstructs,
+                    Required = false,
+                    Target = () => EventHelpers.Declared(typeof(BrilliantSkies.Ftd.Avatar.Build.BuildChecks), "AddSubConstruct"),
+                    Prefix = PatchSpec.Hook(typeof(Constructs), nameof(AddSubConstruct_Prefix)),
+                    Finalizer = PatchSpec.Hook(typeof(Constructs), nameof(AddSubConstruct_Finalizer))
                 }
             });
+
+            [ThreadStatic] private static int _placingSubobject;
+
+            private static void AddSubConstruct_Prefix() => _placingSubobject++;
+
+            private static void AddSubConstruct_Finalizer()
+            {
+                if (_placingSubobject > 0) _placingSubobject--;
+            }
 
             private static readonly EventHook SubRemovedHook = new EventHook(Features.EventSubconstructs, () => new[]
             {
@@ -200,21 +218,25 @@ namespace FtdModApi
 
             /// <summary>
             /// The game's clean-up rules decided a craft is defeated (AI dead, sunk, too damaged, out of control, ...) and its
-            /// countdown ran out; it is about to be scrapped. Cancellable: cancelling resets the countdown. Host.
+            /// countdown ran out; it is about to be scrapped. Not raised while the craft is being hacked (the game waits).
+            /// Cancellable: cancelling resets the countdown. Host.
             /// </summary>
             public static EventChannel<ConstructDefeatingEvent> Defeating { get; } = new EventChannel<ConstructDefeatingEvent>(
                 "Constructs.Defeating", EventSide.Host, "A craft is about to be auto-scrapped by the clean-up rules.", DefeatHook);
 
-            /// <summary>A force is about to change team (captured or handed over). Cancellable. Host.</summary>
+            /// <summary>
+            /// A force is about to change team: boarded, hacked (<see cref="ConstructTeamChangingEvent.IsHack"/>) or handed over.
+            /// Cancelling a hack ends it and the craft keeps its materials. Cancellable. Host.
+            /// </summary>
             public static EventChannel<ConstructTeamChangingEvent> TeamChanging { get; } = new EventChannel<ConstructTeamChangingEvent>(
-                "Constructs.TeamChanging", EventSide.Host, "A force is about to change team.", TeamChangingHook);
+                "Constructs.TeamChanging", EventSide.Host, "A force is about to change team.", TeamChangingHook, Hacking.CaptureHook);
 
             /// <summary>A force changed team. All machines.</summary>
             public static EventChannel<ConstructTeamChangedEvent> TeamChanged { get; } = new EventChannel<ConstructTeamChangedEvent>(
                 "Constructs.TeamChanged", EventSide.All, "A force changed team.", TeamChangedHook);
 
             /// <summary>
-            /// A turret, spin block or other subconstruct was added: placed by a player (<c>IsNewPlacement</c>) or created
+            /// A turret, spin block, ball joint, piston or other subconstruct was added: placed by a player (<c>IsNewPlacement</c>) or created
             /// while a craft spawns from its blueprint. All machines.
             /// </summary>
             public static EventChannel<SubconstructAddedEvent> SubconstructAdded { get; } = new EventChannel<SubconstructAddedEvent>(
@@ -266,7 +288,8 @@ namespace FtdModApi
 
             private static bool PlayForce_Prefix(Force f, PlayPullRequestSource source)
             {
-                if (f == null || Net.IsClient || !Playing.HasSubscribers) return true;
+                // The game refuses a force with nothing built yet, so nothing is about to come into play.
+                if (f == null || Net.IsClient || f.HasNothingBuilt || !Playing.HasSubscribers) return true;
                 var e = new ConstructPlayingEvent(f, (RequestSource)(int)source);
                 Playing.Raise(e);
                 return !e.IsCancelled;
@@ -336,8 +359,16 @@ namespace FtdModApi
 
             private static bool ChangeForceTeam_Prefix(Force f, ObjectId team, bool scuttle)
             {
-                if (f == null || Net.IsClient || !TeamChanging.HasSubscribers || f.FactionId == team) return true;
-                var e = new ConstructTeamChangingEvent(f, f.FactionId, team, scuttle);
+                // A hack asked already, before the game took anything from the craft.
+                if (Hacking.IsCapturing || f == null || Net.IsClient || !TeamChanging.HasSubscribers || f.FactionId == team) return true;
+                return RaiseTeamChanging(f, team, scuttle, false);
+            }
+
+            /// <summary>False when a handler cancelled the change.</summary>
+            internal static bool RaiseTeamChanging(Force f, ObjectId team, bool scuttle, bool hack)
+            {
+                if (!TeamChanging.HasSubscribers) return true;
+                var e = new ConstructTeamChangingEvent(f, f.FactionId, team, scuttle) { IsHack = hack };
                 TeamChanging.Raise(e);
                 return !e.IsCancelled;
             }
@@ -349,14 +380,15 @@ namespace FtdModApi
 
             private static void SetTeam_Postfix(Force __instance, ObjectId newFactionId, bool scuttle, ObjectId __state)
             {
-                if (__instance == null || !TeamChanged.HasSubscribers || __state == newFactionId) return;
+                // A force that had no team yet is being created, not changing sides.
+                if (__instance == null || !TeamChanged.HasSubscribers || __state is null || !__state.AppearsValid || __state == newFactionId) return;
                 TeamChanged.Raise(new ConstructTeamChangedEvent(__instance, __state, newFactionId, scuttle));
             }
 
             private static void InitialiseSubConstructable_Postfix(SubConstruct SC, bool startingBlockSpawn)
             {
                 if (SC == null || !SubconstructAdded.HasSubscribers) return;
-                SubconstructAdded.Raise(new SubconstructAddedEvent(SC, startingBlockSpawn));
+                SubconstructAdded.Raise(new SubconstructAddedEvent(SC, startingBlockSpawn || _placingSubobject > 0));
             }
 
             private static void SubDestroyCompletely_Prefix(SubConstruct __instance)
@@ -387,6 +419,8 @@ namespace FtdModApi
                     case StateCheck.NoHeartstone: return DefeatCause.NoHeartstone;
                     case StateCheck.FleeingCombat: return DefeatCause.FleeingCombat;
                     case StateCheck.OutOfControl: return DefeatCause.OutOfControl;
+                    case StateCheck.TooHigh: return DefeatCause.TooHigh;
+                    case StateCheck.TooLow: return DefeatCause.TooLow;
                     default: return DefeatCause.Other;
                 }
             }
@@ -443,7 +477,11 @@ namespace FtdModApi
         AiDead,
         NoHeartstone,
         FleeingCombat,
-        OutOfControl
+        OutOfControl,
+        /// <summary>Above the allowed altitude.</summary>
+        TooHigh,
+        /// <summary>Below the allowed altitude.</summary>
+        TooLow
     }
 
     /// <summary>Common properties of events about one craft.</summary>
@@ -608,7 +646,11 @@ namespace FtdModApi
 
         public ObjectId NewTeam { get; }
 
+        /// <summary>True when a player boarded the craft.</summary>
         public bool Scuttle { get; }
+
+        /// <summary>True when the craft is being captured by a hacking cable. See <see cref="Events.Hacking"/>.</summary>
+        public bool IsHack { get; internal set; }
     }
 
     public sealed class ConstructTeamChangedEvent : ConstructEventBase
@@ -645,7 +687,10 @@ namespace FtdModApi
         /// <summary>The construct it sits on (the craft, or another subconstruct).</summary>
         public AllConstruct Parent => Subconstruct?.Parent;
 
-        /// <summary>True when a player just placed it; false when it was created while a craft spawned from its blueprint.</summary>
+        /// <summary>
+        /// True when a player just placed it, on its own or as part of a saved sub-object or the gait driver's legs; false when it
+        /// was created while a craft spawned from its blueprint.
+        /// </summary>
         public bool IsNewPlacement { get; }
     }
 

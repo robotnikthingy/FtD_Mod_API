@@ -95,6 +95,11 @@ namespace FtdModApi.Core
             ("Read-only tunables", () => ReadOnlyTunables.Specs()),
             ("Settings menu", () => FtdModApi.Settings.SettingsMenu.Specs()),
             ("Craft data", () => CraftData.Specs()),
+            ("Pierce shed", () => PierceShedPatch.Specs()),
+            ("Hacking rules", () => HackingApi.Specs()),
+            ("Smoke", () => SmokeApi.Specs()),
+            ("Detection signatures", () => DetectionApi.Specs()),
+            ("Supply lines", () => CampaignApi.Specs()),
         };
 
         internal static void AfterAllPluginsLoaded()
@@ -111,9 +116,16 @@ namespace FtdModApi.Core
             Features.Register(Features.ProjectileLaunch, "Modify kinetic damage and AP of launched shells, bullets and fragments.");
             Features.Register(Features.ProjectileSource, "Tells launch modifiers which weapon family fired (APS, CRAM, simple, fragment).");
             Features.Register(Features.Explosion, "Modify damage and radius of every explosion.");
+            Features.Register(Features.PierceShed, "Modify the damage piercing shells, lasers and particle beams shed into the blocks around their hole.");
+            Features.Register(Features.HackingRules, "Modify hacking strength per craft and how long a capture takes.");
+            Features.Register(Features.SmokeObscuration, "Modify how much smoke blocks lasers and cameras; lay smoke clouds from code.");
+            Features.Register(Features.DetectionSignatures, "Modify how far away each craft can be noticed, by kind of sensor (noise, radar, heat, sight, ...).");
+            Features.Register(Features.SupplyLines, "Modify how much each campaign resource zone delivers.");
+            Features.Register(Features.BuildProblems, "Mod warnings and errors in the game's Problems tab (vehicle info screen).");
             Features.Register(Features.MainMenuEvent, "Main menu event and WhenMainMenuReady.");
             Features.Register(Features.ArmourClass, "Modify the armour class of any block.");
             Features.Register(Features.BlockHealth, "Modify the maximum health of any block.");
+            Features.Register(Features.BlockStoppingPower, "Modify how much of a piercing hit a block can take before the hit goes through it.");
             Features.Register(Features.ContentItems, "Hide or replace existing blocks and prefabs (code or JSON).");
             Features.Register(Features.ContentShellParts, "Hide APS shell parts from the ammo customiser.");
             Features.Register(Features.ContentPaste, "Leave chosen blocks out of prefab pastes (PreventPaste).");
@@ -150,6 +162,8 @@ namespace FtdModApi.Core
             Features.Register(Features.EventCampaign, "Events.Campaign: fleets, move orders and waypoints, territory (cancellable), diplomacy, battles, blockades, AI-vs-AI battles, AI shipyard builds.");
             Features.Register(Features.EventAi, "Events.Ai: AI mainframe targets spotted/lost, primary target changes, movement/firing mode and behaviour/manoeuvre changes.");
             Features.Register(Features.EventDetection, "Events.Detection: first contact between craft, incoming missiles and shells spotted.");
+            Features.Register(Features.EventHacking, "Events.Hacking: cables latching on (cancellable), progress, broken off, captures (cancellable).");
+            Features.Register(Features.EventWalkers, "Events.Walkers: FootPlanted.");
             Features.Register(Features.EventLua, "Events.Lua: Lua script errors and log lines.");
             Features.Register(Features.LuaFunctions, "Mod functions in players' Lua scripts (Mods.<ModId>.<Function>).");
             Features.Register(Features.EventUi, "Events.Ui: windows opening (cancellable) and closing, block interaction (Q, cancellable).");
@@ -165,6 +179,7 @@ namespace FtdModApi.Core
             try
             {
                 Events.Initialise();
+                Features.SetState(Features.BuildProblems, FeatureState.Available); // uses the game's own extension point, no patch
                 log.Verbose("Event channels created; their game patches are applied when a mod first subscribes.");
             }
             catch (Exception e)

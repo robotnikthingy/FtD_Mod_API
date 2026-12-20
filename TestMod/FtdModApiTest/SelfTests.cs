@@ -28,6 +28,9 @@ namespace FtdModApiTest
             Report.Run(G, "Tunables: Add, Multiply and Set combine, and undo cleanly", TunableCombine);
             Report.Run(G, "Tunables: limits (min/max) hold", TunableLimits);
             Report.Run(G, "Tunables: game values are readable", GameTunable);
+            Report.Run(G, "Tunables: every game value has a description", TunablesDescribed);
+            Report.Run(G, "Tunables: values the game renamed still work under the old name", TunableRenamed);
+            Report.Run(G, "Player folder: mods, settings and log are in the game's current folder", PlayerFolder);
             Report.Run(G, "Content ids are stable and reversible", ContentIdsCheck);
             Report.Run(G, "ModNet messages round-trip every value type", ModNetRoundTrip);
             Report.Run(G, "ModNet rejects short or damaged messages safely", ModNetDamaged);
@@ -93,6 +96,33 @@ namespace FtdModApiTest
             b.Dispose();
             CheckFailed.If(string.Join(",", ctx.Ran) != "a,b", "handlers ran as " + string.Join(",", ctx.Ran));
             return "2 handlers, in priority order";
+        }
+
+        private static string TunablesDescribed()
+        {
+            var missing = Tunables.All.Where(t => t.Owner == Tunables.GameOwner && string.IsNullOrEmpty(t.Description)).Select(t => t.Key).ToList();
+            CheckFailed.If(missing.Count > 0, $"{missing.Count} without one: {string.Join(", ", missing.Take(10))}");
+            return Tunables.All.Count(t => t.Owner == Tunables.GameOwner) + " game values";
+        }
+
+        private static string TunableRenamed()
+        {
+            const string oldKey = "Laser.APSSmokeAmount", newKey = "Laser.ApsSmokePerStandardModule";
+            double before = Tunables.Get(newKey);
+            var change = Tunables.Add(Plugin.ModId, oldKey, 7);
+            double during = Tunables.Get(newKey);
+            change.Dispose();
+            CheckFailed.If(Math.Abs(during - before - 7) > 1e-3, $"changing {oldKey} by 7 moved {newKey} from {before} to {during}");
+            CheckFailed.If(Math.Abs(Tunables.Get(newKey) - before) > 1e-6, "undoing it left " + Tunables.Get(newKey));
+            return oldKey + " -> " + newKey;
+        }
+
+        private static string PlayerFolder()
+        {
+            var root = BrilliantSkies.Core.Constants.Get.PermanentPaths.RootDir().ToString().Replace('\\', '/').TrimEnd('/');
+            var api = typeof(FtdApi).Assembly.Location.Replace('\\', '/');
+            CheckFailed.If(api.Length > 0 && !api.StartsWith(root + "/Mods/", StringComparison.OrdinalIgnoreCase), $"the API runs from {api}, not from {root}/Mods");
+            return root;
         }
 
         // ---- tunables ----------------------------------------------------------------------------------------------

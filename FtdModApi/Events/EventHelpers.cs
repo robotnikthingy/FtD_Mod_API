@@ -40,6 +40,22 @@ namespace FtdModApi
             }
         }
 
+        /// <summary>An item by the runtime number blueprints use, or null.</summary>
+        internal static ItemDefinition FindItem(int runtimeId)
+        {
+            try
+            {
+                var items = Configured.i?.Get<ModificationComponentContainerItem>();
+                if (items == null) return null;
+                var item = items.FindUsingTheRuntimeId(runtimeId, out bool found);
+                return found ? item : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         internal static string ItemName(ItemDefinition item)
         {
             try

@@ -20,6 +20,7 @@ namespace FtdModApi
     /// <summary>
     /// A new missile part made from data: a copy of a game part (<see cref="BehavesAs"/>) with its own name
     /// and numbers. For new behaviour, write a class instead and use <see cref="MissileParts.Register{T}"/>.
+    /// Don't change a definition after registering it: the game reads it from several worker threads.
     /// </summary>
     public sealed class MissilePartDefinition
     {
@@ -122,8 +123,8 @@ namespace FtdModApi
     /// </list>
     /// <para>
     /// Parts are added when the main menu first opens. If a mod that added parts is removed, missiles that used
-    /// them load with a plain body in that slot (the API replaces unknown modded parts instead of letting the whole
-    /// missile fail to load).
+    /// them load with a plain body in that slot. The API also keeps the missing part's settings from being applied to that
+    /// body, and logs which part is missing.
     /// </para>
     /// </remarks>
     public static class MissileParts
@@ -516,6 +517,26 @@ namespace FtdModApi
 
         private static readonly HashSet<string> KeepRealNumber = new HashSet<string> { "MissileBlueprint.Copy", "MissileBlueprint.CopyFrom" };
 
+        /// <summary>Game classes that need a part's real number (saving, copying, the designer's selection).</summary>
+        private static readonly HashSet<string> KeepRealNumberClasses = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "MissileComponent", "MissileBlueprintPersistence", "EditPanel", "MissileEditor", "MissileBlueprintBuilder", "R_Missiles"
+        };
+
+        /// <summary>
+        /// For the offline patch checker: game methods that check missile part numbers and are neither redirected nor known to
+        /// need the real number. Something new here means modded parts may not count fully as their game part.
+        /// </summary>
+        internal static IEnumerable<string> UnlistedReaders()
+        {
+            var listed = new HashSet<Type>(BehaviourTypes());
+            foreach (var type in CoverageScan.TopLevelTypes(typeof(MissileComponent).Assembly))
+            {
+                if (listed.Contains(type) || KeepRealNumberClasses.Contains(type.Name)) continue;
+                foreach (var m in MethodsReadingPartNumber(type)) yield return CoverageScan.Name(m);
+            }
+        }
+
         private static int _rewrites;
 
         internal static IEnumerable<PatchSpec> Specs()
@@ -563,6 +584,21 @@ namespace FtdModApi
                 Transpiler = PatchSpec.Hook(self, nameof(Behaviour_Transpiler)),
                 Verify = () => _rewrites > 0 ? null : "no part-number checks found to redirect"
             };
+
+            yield return new PatchSpec
+            {
+                Id = "LuaBinding.GetInterceptor: Lua sees modded interceptors",
+                FeatureId = Features.MissilePartBehaviour,
+                Required = false,
+                Target = () => EventHelpers.Declared(typeof(LuaBinding), "GetInterceptor"),
+                Postfix = PatchSpec.Hook(self, nameof(GetInterceptor_Postfix))
+            };
+        }
+
+        // The game's Lua functions look for the interceptor by its real number; Missile.Interceptor is already redirected.
+        private static void GetInterceptor_Postfix(Missile missile, ref MissileInterceptor __result)
+        {
+            if (__result == null && missile != null && _byNumber.Count != 0) __result = missile.Interceptor;
         }
 
         private static IEnumerable<MethodBase> MethodsReadingPartNumber(Type type)

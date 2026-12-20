@@ -54,9 +54,11 @@ namespace FtdModApi
         public const string ProjectileLaunch = "Damage.ProjectileLaunch";
         public const string ProjectileSource = "Damage.ProjectileSource";
         public const string Explosion = "Damage.Explosion";
+        public const string PierceShed = "Damage.PierceShed";
         public const string MainMenuEvent = "Lifecycle.MainMenu";
         public const string ArmourClass = "Blocks.ArmourClass";
         public const string BlockHealth = "Blocks.Health";
+        public const string BlockStoppingPower = "Blocks.StoppingPower";
         public const string Tunables = "Tunables";
         public const string ReadOnlyTunables = "Tunables.ReadOnly";
         public const string SettingsMenu = "Settings.Menu";
@@ -94,6 +96,13 @@ namespace FtdModApi
         public const string EventCampaign = "Events.Campaign";
         public const string EventAi = "Events.Ai";
         public const string EventDetection = "Events.Detection";
+        public const string EventHacking = "Events.Hacking";
+        public const string EventWalkers = "Events.Walkers";
+        public const string HackingRules = "Hacking.Rules";
+        public const string SmokeObscuration = "Smoke.Obscuration";
+        public const string DetectionSignatures = "Detection.Signatures";
+        public const string SupplyLines = "Campaign.SupplyLines";
+        public const string BuildProblems = "Build.Problems";
         public const string EventLua = "Events.Lua";
         public const string LuaFunctions = "Lua.Functions";
         public const string Keybinds = "Input.Keybinds";

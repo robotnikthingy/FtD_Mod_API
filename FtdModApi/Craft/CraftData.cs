@@ -152,6 +152,7 @@ namespace FtdModApi
             try
             {
                 var state = StateOf(__instance);
+                state.FrameChange = __instance.FrameChangeBeingLoaded; // only set while the craft loads
                 var dict = data?.JsonDictionary;
                 if (dict == null) return;
                 state.LoadFrom(dict);
@@ -224,6 +225,8 @@ namespace FtdModApi
 
         internal bool Attached;
 
+        internal BrilliantSkies.Ftd.Constructs.Modules.Main.Origins.FrameChange FrameChange;
+
         internal bool Removed;
 
         internal string Get(string key)
@@ -286,6 +289,14 @@ namespace FtdModApi
 
         /// <summary>What was registered for this module.</summary>
         public CraftModuleInfo Info { get; internal set; }
+
+        /// <summary>
+        /// How block positions moved since the craft was saved, or null when they didn't (the usual case). Set when the player moved
+        /// the vehicle's origin or rotated the design in the loader: every block then has new coordinates. If your saved data
+        /// contains block positions, run them through <c>FrameChange.Point(position)</c> (and rotations through
+        /// <c>Orientation</c>) in <see cref="OnSpawned"/>. Game object.
+        /// </summary>
+        public BrilliantSkies.Ftd.Constructs.Modules.Main.Origins.FrameChange FrameChange { get; internal set; }
 
         internal int UpdateFailures;
 
@@ -416,6 +427,7 @@ namespace FtdModApi
                     FtdApi.GetLog(info.ModId).ErrorOnce("craftmodule-create-" + info.ModId + "/" + info.Id, $"Craft module {info.ModId}/{info.Id} could not be created (reported once).", e.InnerException ?? e);
                     continue;
                 }
+                module.FrameChange = state.FrameChange;
                 lock (state.Modules) state.Modules.Add(module);
                 // If it can't read its saved data, it must not save over it later.
                 if (!Call(module, "OnSpawned", () => module.OnSpawned(state.Get(info.SaveKey)))) module.SpawnFailed = true;

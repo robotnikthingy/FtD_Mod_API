@@ -155,6 +155,9 @@ namespace FtdModApi
         private static volatile ShellPartInfo[] _payloadParts = new ShellPartInfo[0];
         private static volatile HashSet<ShellModuleType> _noGamePayload = new HashSet<ShellModuleType>();
 
+        // Parts that set their own inaccuracy: the game's fin rule would ignore it, so they don't count as fins there.
+        private static volatile HashSet<ShellModuleType> _ownInaccuracy = new HashSet<ShellModuleType>();
+
         /// <summary>The type game payload code sees for a part that carries no game payload: a solid body (no payload).</summary>
         private const ShellModuleType NoPayloadType = ShellModuleType.SolidWarhead;
 
@@ -209,6 +212,7 @@ namespace FtdModApi
                 _behaviour = _parts.ToDictionary(p => p.Type, p => p.BehavesAs);
                 _payloadParts = _parts.Where(p => p.Payload != null).ToArray();
                 _noGamePayload = new HashSet<ShellModuleType>(_parts.Where(p => p.Payload != null && !p.KeepGamePayload).Select(p => p.Type));
+                _ownInaccuracy = new HashSet<ShellModuleType>(_parts.Where(p => p.Definition.Inaccuracy.HasValue).Select(p => p.Type));
             }
 
             // If the game has already built its part list (registration after OnLoad), add the part now.
@@ -346,7 +350,8 @@ namespace FtdModApi
             "ShellModel_AmmoCost",
             "ShellModel_EffectiveRange",
             "ShellModel_KineticDamage",
-            "ShellModelParameters"
+            "ShellModelParameters",
+            "ShellModifierAggregation" // stabiliser fins (a type check since 4.4.4)
         };
 
         private static int _rewrites;
@@ -381,25 +386,51 @@ namespace FtdModApi
                 Verify = () => _rewrites > 0 ? null : "no part-type checks found to redirect"
             };
 
-            yield return new PatchSpec
+            // One patch each, so a changed game method is reported by name and only that behaviour is lost.
+            yield return TypeCheckSpec("in flight (supercavitation, skimming, tracers, heavy heads)", typeof(AdvPooledProjectile), nameof(AdvPooledProjectile.ActivateHere));
+            yield return TypeCheckSpec("when fired (tracer ranging)", typeof(AdvCannonFiringPiece), "MainThreadFireCallback");
+            yield return TypeCheckSpec("when ejected", typeof(ShellConstants), nameof(ShellConstants.EjectShellList));
+            yield return TypeCheckSpec("part settings in the ammo customiser", typeof(PickerTab), "ShowCustomisationOfParts");
+            yield return TypeCheckSpec("armour piercing loss in the ammo customiser", typeof(AmmoCustomise), nameof(AmmoCustomise.Shed));
+        }
+
+        private static PatchSpec TypeCheckSpec(string what, Type type, string method) => new PatchSpec
+        {
+            Id = $"{type.Name}.{method}: modded parts behave as their BehavesAs part {what}",
+            FeatureId = Features.ShellPartBehaviour,
+            Required = false,
+            Target = () =>
             {
-                Id = "Projectile flight, firing, ejection and part settings UI: modded parts behave as their BehavesAs part",
-                FeatureId = Features.ShellPartBehaviour,
-                Required = false,
-                Targets = () =>
-                {
-                    _rewrites = 0;
-                    return new MethodBase[]
-                    {
-                        AccessTools.Method(typeof(AdvPooledProjectile), nameof(AdvPooledProjectile.ActivateHere), new[] { typeof(Vector3), typeof(Vector3), typeof(ShellModel) }),
-                        AccessTools.Method(typeof(AdvCannonFiringPiece), "MainThreadFireCallback"),
-                        AccessTools.Method(typeof(ShellConstants), nameof(ShellConstants.EjectShellList)),
-                        AccessTools.Method(typeof(PickerTab), "ShowCustomisationOfParts")
-                    }.Where(m => m != null).ToList();
-                },
-                Transpiler = PatchSpec.Hook(self, nameof(Behaviour_Transpiler)),
-                Verify = () => _rewrites >= 4 ? null : $"only {_rewrites} part-type checks found (expected at least 4)"
-            };
+                _rewrites = 0;
+                return EventHelpers.Declared(type, method);
+            },
+            Transpiler = PatchSpec.Hook(typeof(ShellParts), nameof(Behaviour_Transpiler)),
+            Verify = () => _rewrites > 0 ? null : "no part-type checks found to redirect"
+        };
+
+        /// <summary>Game classes that need a part's real number (saving, copying, the customiser's own lists).</summary>
+        private static readonly HashSet<string> KeepRealType = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "ShellModule", "ShellModuleParams", "ShellModuleDictionary", "ShellModelPartsAndMesh", "ShellDesignDraft", "CarriedShell",
+            "ConstructApsShellManager", "AmmoCustomisationModel", "ShellModelMasterList", "ObsoleteShellModules", "AdvAmmoCustomiser",
+            "PickerTab" // "fix shell" and one tooltip still see the real number; the settings part is patched above
+        };
+
+        /// <summary>
+        /// For the offline patch checker: game methods that check part types and are neither redirected nor known to need the
+        /// real number. Something new here means modded parts may not behave fully as their BehavesAs part.
+        /// </summary>
+        internal static IEnumerable<string> UnlistedReaders()
+        {
+            var patched = new HashSet<MethodBase> { EventHelpers.Declared(typeof(AdvPooledProjectile), nameof(AdvPooledProjectile.ActivateHere)),
+                EventHelpers.Declared(typeof(AdvCannonFiringPiece), "MainThreadFireCallback"), EventHelpers.Declared(typeof(ShellConstants), nameof(ShellConstants.EjectShellList)),
+                EventHelpers.Declared(typeof(AmmoCustomise), nameof(AmmoCustomise.Shed)) };
+            foreach (var type in CoverageScan.TopLevelTypes(typeof(ShellModule).Assembly))
+            {
+                if (BehaviourClasses.Contains(type.Name) || KeepRealType.Contains(type.Name)) continue;
+                foreach (var m in MethodsReadingPartType(type))
+                    if (!patched.Contains(m)) yield return CoverageScan.Name(m);
+            }
         }
 
         private static IEnumerable<MethodBase> MethodsReadingPartType(Type type)
@@ -473,8 +504,11 @@ namespace FtdModApi
         private static IEnumerable<CodeInstruction> Behaviour_Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original)
         {
             // In the game's payload class, parts with their own payload (and no game payload) count as a plain solid body.
-            bool payloadCode = IsInside(original?.DeclaringType, "ShellModel_ExplosiveCharges");
-            var ofModule = AccessTools.Method(typeof(ShellParts), payloadCode ? nameof(EffectivePayloadModuleType) : nameof(EffectiveModuleType));
+            // Except in PayloadModifier, which looks at the kind of head (warhead heads +10%, sabot and AP heads less).
+            bool payloadCode = IsInside(original?.DeclaringType, "ShellModel_ExplosiveCharges") && original.Name != "PayloadModifier";
+            bool finCode = IsInside(original?.DeclaringType, "ShellModifierAggregation");
+            var ofModule = AccessTools.Method(typeof(ShellParts), payloadCode ? nameof(EffectivePayloadModuleType)
+                : finCode ? nameof(EffectiveModuleTypeForAccuracy) : nameof(EffectiveModuleType));
             var ofParams = AccessTools.Method(typeof(ShellParts), payloadCode ? nameof(EffectivePayloadParamsType) : nameof(EffectiveParamsType));
             foreach (var ins in instructions)
             {
@@ -501,6 +535,10 @@ namespace FtdModApi
         /// <summary>As <see cref="EffectiveModuleType"/>, in the game's payload code.</summary>
         public static ShellModuleType EffectivePayloadModuleType(ShellModule module)
             => module == null ? default : EffectivePayloadType(module.Type);
+
+        /// <summary>As <see cref="EffectiveModuleType"/>, in the game's accuracy code.</summary>
+        public static ShellModuleType EffectiveModuleTypeForAccuracy(ShellModule module)
+            => module == null ? default : _ownInaccuracy.Contains(module.Type) ? module.Type : EffectiveType(module.Type);
 
         /// <summary>As <see cref="EffectiveParamsType"/>, in the game's payload code.</summary>
         public static ShellModuleType EffectivePayloadParamsType(ShellModuleParams parameters)

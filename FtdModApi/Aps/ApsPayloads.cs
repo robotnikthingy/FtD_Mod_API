@@ -142,6 +142,12 @@ namespace FtdModApi
         /// <summary>Raw game reason. Unstable.</summary>
         public ExplosionReason ReasonValue { get; }
 
+        /// <summary>
+        /// True when explosive reactive armour set the shell off. The game's own HE and frag then do only 20% of their damage; the
+        /// helpers here don't reduce anything by themselves, so multiply by 0.2 if your payload should follow that rule.
+        /// </summary>
+        public bool StoppedByEra => ReasonValue == ExplosionReason.ERA_has_exploded_us;
+
         /// <summary>The craft hit (or the one the shell was inside for delayed fuses), or null in the open.</summary>
         public MainConstruct Craft => Construct?.iMain as MainConstruct;
 

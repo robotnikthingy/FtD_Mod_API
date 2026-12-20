@@ -94,10 +94,22 @@ namespace FtdModApi
         /// <summary>Problems gathering the patches themselves (a whole group that couldn't be built).</summary>
         public List<string> GatherErrors { get; } = new List<string>();
 
+        /// <summary>
+        /// Game members the API's own code uses that this game build doesn't have (see <see cref="PatchChecker.FindMissingMembers"/>).
+        /// Code that uses one throws when it runs, even when every patch attaches.
+        /// </summary>
+        public List<string> MissingMembers { get; } = new List<string>();
+
+        /// <summary>
+        /// Game code a feature should cover but doesn't (new readers of a value the API redirects). The feature still works, but not
+        /// everywhere. Not counted as broken.
+        /// </summary>
+        public List<string> CoverageGaps { get; } = new List<string>();
+
         public int Count(PatchCheckStatus status) => Checks.Count(c => c.Status == status);
 
-        /// <summary>True when no required patch is broken and every group could be gathered.</summary>
-        public bool AllRequiredOk => Count(PatchCheckStatus.Broken) == 0 && GatherErrors.Count == 0;
+        /// <summary>True when no required patch is broken, every group could be gathered and no game member is missing.</summary>
+        public bool AllRequiredOk => Count(PatchCheckStatus.Broken) == 0 && GatherErrors.Count == 0 && MissingMembers.Count == 0;
 
         /// <summary>A readable report: a summary, then each feature with its patches.</summary>
         public string ToText(bool includeOk = true)
@@ -107,6 +119,8 @@ namespace FtdModApi
             sb.AppendLine($"{Checks.Count} patches: {Count(PatchCheckStatus.Ok)} OK, {Count(PatchCheckStatus.Broken)} broken, {Count(PatchCheckStatus.Warning)} warnings, {Count(PatchCheckStatus.Unknown)} not checkable here.");
             sb.AppendLine(AllRequiredOk ? "Result: every required patch fits this game build." : "Result: SOME FEATURES WILL NOT WORK on this game build (see BROKEN below).");
             foreach (var e in GatherErrors) sb.AppendLine("GATHER ERROR: " + e);
+            foreach (var m in MissingMembers) sb.AppendLine("MISSING GAME MEMBER: " + m);
+            foreach (var g in CoverageGaps) sb.AppendLine("COVERAGE GAP: " + g);
             sb.AppendLine();
             foreach (var group in Checks.GroupBy(c => c.FeatureId ?? "(no feature)").OrderBy(g => g.Key, StringComparer.Ordinal))
             {
@@ -169,7 +183,135 @@ namespace FtdModApi
                     report.Checks.Add(CheckOne(source, spec, offline));
                 }
             }
+            // In game a missing member shows up as an error when the code runs; scanning there would only cost time.
+            if (offline)
+            {
+                try
+                {
+                    report.MissingMembers.AddRange(FindMissingMembers(typeof(PatchChecker).Assembly));
+                }
+                catch (Exception e)
+                {
+                    report.GatherErrors.Add("the API's own game references could not be checked: " + Describe(e));
+                }
+                foreach (var (feature, find) in new (string, Func<IEnumerable<string>>)[]
+                {
+                    (Features.ReadOnlyTunables, ReadOnlyTunables.UnlistedReaders),
+                    (Features.ShellPartBehaviour, ShellParts.UnlistedReaders),
+                    (Features.MissilePartBehaviour, MissileParts.UnlistedReaders)
+                })
+                {
+                    try
+                    {
+                        foreach (var gap in find().Distinct()) report.CoverageGaps.Add(feature + ": " + gap);
+                    }
+                    catch (Exception e)
+                    {
+                        report.CoverageGaps.Add(feature + ": could not look for uncovered game code: " + Describe(e));
+                    }
+                }
+            }
             return report;
+        }
+
+        /// <summary>
+        /// Lists every type, method and field a compiled mod uses that the loaded game (or API) no longer has, with the
+        /// mod's methods that use it. Patches can all attach while the mod's own calls into the game are broken: a game update
+        /// that adds a parameter to a method removes the old one for every mod compiled before it.
+        /// </summary>
+        /// <returns>One line per missing member; empty when everything the mod uses exists.</returns>
+        public static List<string> FindMissingMembers(Assembly assembly)
+        {
+            if (assembly == null) throw new ArgumentNullException(nameof(assembly));
+            var missing = new List<string>();
+            foreach (var module in assembly.GetModules())
+            {
+                var tokens = new Dictionary<int, string>();
+                var missingTypes = new HashSet<string>();
+                foreach (var (table, isType) in new[] { (0x01000000, true), (0x0A000000, false) }) // TypeRef, MemberRef
+                {
+                    for (int row = 1; row < 0x00FFFFFF; row++)
+                    {
+                        int token = table | row;
+                        try
+                        {
+                            if (isType) module.ResolveType(token);
+                            else module.ResolveMember(token);
+                        }
+                        catch (ArgumentOutOfRangeException)
+                        {
+                            break; // past the end of the table
+                        }
+                        catch (Exception e) when (e is TypeLoadException || e is MissingMemberException)
+                        {
+                            // Members of a type that is itself missing say the same thing again.
+                            if (isType ? missingTypes.Add(e.Message) : !missingTypes.Contains(e.Message)) tokens[token] = e.Message;
+                        }
+                        catch
+                        {
+                            // Members of generic types need a generic context to resolve, and an assembly may not be loadable here.
+                        }
+                    }
+                }
+                if (tokens.Count == 0) continue;
+
+                var users = UsersOf(module, tokens.Keys);
+                foreach (var t in tokens)
+                {
+                    var by = users.TryGetValue(t.Key, out var list) ? "  (used by " + string.Join(", ", list.Distinct().Take(5)) + ")" : string.Empty;
+                    missing.Add(t.Value + by);
+                }
+            }
+            return missing;
+        }
+
+        // The methods of a module whose code contains one of these metadata tokens.
+        private static Dictionary<int, List<string>> UsersOf(Module module, ICollection<int> tokens)
+        {
+            var users = new Dictionary<int, List<string>>();
+            const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+            Type[] types;
+            try
+            {
+                types = module.GetTypes();
+            }
+            catch (ReflectionTypeLoadException e)
+            {
+                types = e.Types.Where(t => t != null).ToArray();
+            }
+            foreach (var type in types)
+            {
+                IEnumerable<MethodBase> methods;
+                try
+                {
+                    methods = type.GetMethods(all).Cast<MethodBase>().Concat(type.GetConstructors(all)).ToList();
+                }
+                catch
+                {
+                    continue; // a signature in this type uses something missing
+                }
+                foreach (var method in methods)
+                {
+                    byte[] il;
+                    try
+                    {
+                        il = method.GetMethodBody()?.GetILAsByteArray();
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+                    if (il == null) continue;
+                    for (int i = 1; i + 4 <= il.Length; i++)
+                    {
+                        int token = BitConverter.ToInt32(il, i);
+                        if (!tokens.Contains(token)) continue;
+                        if (!users.TryGetValue(token, out var list)) users[token] = list = new List<string>();
+                        list.Add((type.DeclaringType != null ? type.DeclaringType.Name + "." : "") + type.Name + "." + method.Name);
+                    }
+                }
+            }
+            return users;
         }
 
         // Outside the game the game's version settings are never configured, so read the constants it starts from.

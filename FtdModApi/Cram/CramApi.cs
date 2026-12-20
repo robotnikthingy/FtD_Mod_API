@@ -35,8 +35,9 @@ namespace FtdModApi
         /// <remarks>
         /// The game asks for these stats when the gun fires, and also for the gun's tooltip, its firepower
         /// rating and the AI's fire control. So a modifier must give the same result every time for the same input:
-        /// change values, do not count shots or keep state here (use <see cref="DamageApi.ProjectileLaunch"/>
-        /// with <see cref="ProjectileSource.Cram"/> to react to actual shots). It may run on a worker thread.
+        /// change values, do not count shots or keep state here (use <see cref="Events.Cram.ShellFired"/> to react to
+        /// shots, or <see cref="Events.Cram.ProjectileReleased"/> for each projectile). It may run on a worker thread.
+        /// This is the whole shell: with a shotgun barrel, bomb chute or cluster fuse the game splits it into shares afterwards.
         /// </remarks>
         public static ModifierPipeline<CramShellContext> ShellStats { get; } =
             new ModifierPipeline<CramShellContext>(Features.CramShellStats);

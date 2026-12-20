@@ -77,7 +77,7 @@ namespace ExampleBalanceMod
         public void OnLoad()
         {
             // Fails this mod with a clear message if an older, incompatible API is installed.
-            FtdApi.Require(new Version(0, 28, 0), ModId);
+            FtdApi.Require(new Version(0, 29, 0), ModId);
             var log = FtdApi.GetLog(ModId);
 
             // This mod's own settings, published as a system. Players and other mods change them like game values,
@@ -106,6 +106,21 @@ namespace ExampleBalanceMod
                     ctx.Damage *= friendlyFire.Value;
                 }
             }, Priority.Multiply, "Friendly fire -50%");
+
+            // A line of our own in the game's Problems tab (press V while building). Runs on a worker thread: only read the craft.
+            BuildProblems.AddCheck(ModId, p =>
+            {
+                foreach (var b in p.Craft.AllBasicsRestricted.AliveAndDead.Blocks)
+                {
+                    if (b?.item?.ComponentId.Name != "Lead Block") continue;
+                    p.Warning(b, "Example mod: there is a Lead Block on this craft (a test of BuildProblems).");
+                    break; // one line is enough
+                }
+            }, "lead block check");
+
+            // Hacking cables: spoils rule and a message when a craft changes hands.
+            Events.Hacking.Capturing.Subscribe(ModId, e => e.MaterialKept = 0.75f);
+            Events.Hacking.Captured.Subscribe(ModId, e => log.Hud($"{e.AttackerName} hacked {e.TargetName}."), EventPriority.Monitor);
 
             DamageApi.BlockDamaged.Subscribe(ModId, args =>
             {

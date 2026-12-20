@@ -10,6 +10,7 @@ namespace FtdModApiPatchCheck
     /// <summary>
     /// Checks every FtdModApi patch against a From The Depths install without running the game.
     /// Usage: FtdModApi.PatchChecker [--managed "path\to\From_The_Depths_Data\Managed"] [--out report.txt] [--all] [--verbose]
+    /// Or, for any mod: FtdModApi.PatchChecker --mod MyMod.dll: lists the game and API members it uses that no longer exist.
     /// Exit code: 0 = every required patch fits, 1 = some feature is broken, 2 = the check couldn't run.
     /// </summary>
     internal static class Program
@@ -20,7 +21,7 @@ namespace FtdModApiPatchCheck
 
         private static int Main(string[] args)
         {
-            string managed = null;
+            string managed = null, mod = null;
             string outFile = "FtdModApi_patchcheck.txt";
             bool all = false, verbose = false;
             for (int i = 0; i < args.Length; i++)
@@ -28,6 +29,7 @@ namespace FtdModApiPatchCheck
                 switch (args[i].ToLowerInvariant())
                 {
                     case "--managed" when i + 1 < args.Length: managed = args[++i]; break;
+                    case "--mod" when i + 1 < args.Length: mod = args[++i]; break;
                     case "--out" when i + 1 < args.Length: outFile = args[++i]; break;
                     case "--all": all = true; break;
                     case "--verbose": verbose = true; break;
@@ -38,6 +40,7 @@ namespace FtdModApiPatchCheck
                         Console.WriteLine("FtdModApi patch checker: checks every FtdModApi patch against a From The Depths install, without running the game.");
                         Console.WriteLine("  --managed <folder>  the game's From_The_Depths_Data\\Managed folder (default: the Steam install, or FTD_MANAGED)");
                         Console.WriteLine("  --out <file>        where to write the full report (default: FtdModApi_patchcheck.txt)");
+                        Console.WriteLine("  --mod <MyMod.dll>   instead, list the game and API members a compiled mod uses that no longer exist");
                         Console.WriteLine("  --all               also list OK patches on screen");
                         Console.WriteLine("  --verbose           also show what the API logged while checking");
                         Console.WriteLine("  --no-transpilers    don't run transpilers on the game's code (if that part ever crashes)");
@@ -56,6 +59,19 @@ namespace FtdModApiPatchCheck
             }
             _managed = managed;
             AssemblyLoadContext.Default.Resolving += Resolve;
+
+            if (mod != null)
+            {
+                try
+                {
+                    return CheckMod(Path.GetFullPath(mod));
+                }
+                catch (Exception e)
+                {
+                    Console.Error.WriteLine("The check could not run: " + e);
+                    return 2;
+                }
+            }
 
             Console.WriteLine($"Checking FtdModApi patches against {managed}");
             object report;
@@ -95,6 +111,28 @@ namespace FtdModApiPatchCheck
             }
             Console.WriteLine($"Full report: {Path.GetFullPath(outFile)}");
             return report.AllRequiredOk;
+        }
+
+        // A context of its own, so a mod (or another build of the API) can be loaded beside the API this tool runs.
+        private sealed class ModContext : AssemblyLoadContext
+        {
+            protected override Assembly Load(AssemblyName name) => null; // everything else from the default context
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int CheckMod(string path)
+        {
+            if (!File.Exists(path))
+            {
+                Console.Error.WriteLine($"\"{path}\" was not found.");
+                return 2;
+            }
+            var assembly = new ModContext().LoadFromAssemblyPath(path);
+            var missing = global::FtdModApi.PatchChecker.FindMissingMembers(assembly);
+            Console.WriteLine($"{Path.GetFileName(path)} {assembly.GetName().Version}: "
+                + (missing.Count == 0 ? "every game and API member it uses exists in this game build." : $"{missing.Count} member(s) it uses no longer exist. Code that uses them will fail:"));
+            foreach (var m in missing) Console.WriteLine("  " + m);
+            return missing.Count == 0 ? 0 : 1;
         }
 
         // Game assemblies come from the game's folder; the runtime's own (mscorlib, System...) are never replaced.

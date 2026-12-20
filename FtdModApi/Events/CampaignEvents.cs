@@ -76,15 +76,6 @@ namespace FtdModApi
                     Target = () => EventHelpers.Declared(typeof(AreaCapture), "LocationCaptured"),
                     Prefix = PatchSpec.Hook(typeof(Campaign), nameof(Captured_Prefix)),
                     Finalizer = PatchSpec.Hook(typeof(Campaign), nameof(Cause_Finalizer))
-                },
-                new PatchSpec
-                {
-                    Id = "AreaNeutralizer.NeutralizeDisconnected: territory change cause",
-                    FeatureId = Features.EventCampaign,
-                    Required = false,
-                    Target = () => EventHelpers.Declared(typeof(AreaNeutralizer), "NeutralizeDisconnected"),
-                    Prefix = PatchSpec.Hook(typeof(Campaign), nameof(Disconnected_Prefix)),
-                    Finalizer = PatchSpec.Hook(typeof(Campaign), nameof(Cause_Finalizer))
                 }
             });
 
@@ -265,7 +256,7 @@ namespace FtdModApi
             /// deleted. Host.
             /// </summary>
             public static EventChannel<FactionEliminatedEvent> FactionEliminated { get; } = new EventChannel<FactionEliminatedEvent>(
-                "Campaign.FactionEliminated", EventSide.Host, "A faction is being eliminated.", EliminatedHook);
+                "Campaign.FactionEliminated", EventSide.Host, "A faction is being eliminated.", EliminatedHook, Session.ModeHook);
 
             /// <summary>
             /// The relationship between two factions changed (-100..100; below 0 is war, above 50 allied). Changes from
@@ -296,11 +287,11 @@ namespace FtdModApi
             /// not reported during a battle's setup phase). All machines.
             /// </summary>
             public static EventChannel<BlockadeEvent> BlockadeStarted { get; } = new EventChannel<BlockadeEvent>(
-                "Campaign.BlockadeStarted", EventSide.All, "A fleet became blockaded.", BlockadeHook);
+                "Campaign.BlockadeStarted", EventSide.All, "A fleet became blockaded.", BlockadeHook, Session.ModeHook);
 
             /// <summary>A fleet is no longer blockaded (the enemy left or was destroyed). All machines.</summary>
             public static EventChannel<BlockadeEvent> BlockadeEnded { get; } = new EventChannel<BlockadeEvent>(
-                "Campaign.BlockadeEnded", EventSide.All, "A fleet is no longer blockaded.", BlockadeHook);
+                "Campaign.BlockadeEnded", EventSide.All, "A fleet is no longer blockaded.", BlockadeHook, Session.ModeHook);
 
             /// <summary>Two AI fleets started fighting off screen (simulated, not in play). Host.</summary>
             public static EventChannel<OffscreenBattleEvent> OffscreenBattleStarted { get; } = new EventChannel<OffscreenBattleEvent>(
@@ -315,9 +306,10 @@ namespace FtdModApi
                 "Campaign.OffscreenForceKilled", EventSide.Host, "A craft was destroyed in an AI-vs-AI battle.", OffscreenHook);
 
             /// <summary>
-            /// An AI faction is about to build a design at one of its shipyards (it has the materials). Cancelling stops this
-            /// build; the AI may choose it again later. The build can still fail afterwards (no place found for a wreck),
-            /// so <see cref="DesignBuilt"/> does not always follow. Host.
+            /// An AI faction is about to build a design: at one of its shipyards, or where it will stand for outposts and defence
+            /// platforms (<see cref="DesignBuildingEvent.BuiltOnSite"/>). Cancelling stops this build; the AI may choose it again
+            /// later. <see cref="DesignBuilt"/> does not always follow. The player's own builds are not reported here: see
+            /// <see cref="PlayerBuilding"/>. Host.
             /// </summary>
             public static EventChannel<DesignBuildingEvent> DesignBuilding { get; } = new EventChannel<DesignBuildingEvent>(
                 "Campaign.DesignBuilding", EventSide.Host, "An AI faction is about to build a design.", BuildHook);
@@ -350,8 +342,6 @@ namespace FtdModApi
             [ThreadStatic] private static TerritoryChangeCause _cause;
 
             private static void Captured_Prefix() => _cause = TerritoryChangeCause.Captured;
-
-            private static void Disconnected_Prefix() => _cause = TerritoryChangeCause.CutOff;
 
             private static void Cause_Finalizer() => _cause = TerritoryChangeCause.Other;
 
@@ -632,10 +622,10 @@ namespace FtdModApi
                 }
             }
 
-            private static void OnKilled_Prefix(IOffscreenBattleForce target)
+            private static void OnKilled_Prefix(IOffscreenBattleForce target, IOffscreenBattleForce killer)
             {
                 if (target == null || !OffscreenForceKilled.HasSubscribers) return;
-                OffscreenForceKilled.RaiseOnMainThread(new OffscreenForceKilledEvent(target as Force));
+                OffscreenForceKilled.RaiseOnMainThread(new OffscreenForceKilledEvent(target as Force, killer as Force));
             }
 
             // ---- AI shipyards ------------------------------------------------------------------------------
@@ -646,6 +636,7 @@ namespace FtdModApi
                 public WorldSpecificationFactionDesign Design;
                 public float Cost;
                 public bool Dead;
+                public bool OnSite;
             }
 
             [ThreadStatic] private static PendingBuild _pending;
@@ -658,6 +649,7 @@ namespace FtdModApi
                 WorldSpecificationFactionDesign design = null;
                 float cost = 0f;
                 bool dead;
+                bool onSite;
                 try
                 {
                     var unit = buildOrder.BuilderUnit;
@@ -666,6 +658,7 @@ namespace FtdModApi
                     builder = FleetManager.Instance.GetFleetByID(unit.Id);
                     if (builder == null) return true; // the game skips this order too
                     dead = buildOrder.Dead;
+                    onSite = buildOrder.BuiltOnSite;
                     cost = item.ResourceCostPlusResourceProcurementLevels?.m ?? 0f;
                     // The game skips orders it can't afford every AI cycle; don't report those.
                     if (!dead && builder.GetMaterial() < cost) return true;
@@ -677,11 +670,11 @@ namespace FtdModApi
                 }
                 if (DesignBuilding.HasSubscribers)
                 {
-                    var e = new DesignBuildingEvent(builder, design, cost, dead);
+                    var e = new DesignBuildingEvent(builder, design, cost, dead, onSite);
                     DesignBuilding.Raise(e);
                     if (e.IsCancelled) return false;
                 }
-                _pending = new PendingBuild { Builder = builder, Design = design, Cost = cost, Dead = dead };
+                _pending = new PendingBuild { Builder = builder, Design = design, Cost = cost, Dead = dead, OnSite = onSite };
                 return true;
             }
 
@@ -695,7 +688,7 @@ namespace FtdModApi
                 var p = _pending;
                 if (p == null || __result == null) return;
                 _pending = null;
-                if (DesignBuilt.HasSubscribers) DesignBuilt.Raise(new DesignBuiltEvent(p.Builder, p.Design, p.Cost, p.Dead, __result));
+                if (DesignBuilt.HasSubscribers) DesignBuilt.Raise(new DesignBuiltEvent(p.Builder, p.Design, p.Cost, p.Dead, p.OnSite, __result));
             }
         }
     }
@@ -727,7 +720,10 @@ namespace FtdModApi
         Other,
         /// <summary>A fleet finished capturing it.</summary>
         Captured,
-        /// <summary>Cut off from its faction's HQ, so it became neutral.</summary>
+        /// <summary>
+        /// Cut off from its faction's HQ, so it became neutral. The game no longer does this: since 4.4.4, territory that is
+        /// cut off stays with its owner, so this cause is never reported. Kept so existing mods still compile.
+        /// </summary>
         CutOff,
         /// <summary>Its faction lost its last HQ.</summary>
         FactionEliminated
@@ -1075,9 +1071,10 @@ namespace FtdModApi
     /// <summary>A craft was destroyed in an AI-vs-AI battle.</summary>
     public sealed class OffscreenForceKilledEvent : GameEvent
     {
-        internal OffscreenForceKilledEvent(Force force)
+        internal OffscreenForceKilledEvent(Force force, Force killer)
         {
             Force = force;
+            Killer = killer;
         }
 
         /// <summary>The craft (out of play). Game object.</summary>
@@ -1086,17 +1083,23 @@ namespace FtdModApi
         public string Name => Force?.Name;
 
         public ObjectId Faction => Force?.FactionId;
+
+        /// <summary>The craft that destroyed it (its fleet usually takes the resources at once). May be null. Game object.</summary>
+        public Force Killer { get; }
+
+        public ObjectId KillerFaction => Killer?.FactionId;
     }
 
     /// <summary>An AI faction is about to build a design. Cancellable.</summary>
     public sealed class DesignBuildingEvent : CancellableEvent
     {
-        internal DesignBuildingEvent(Fleet builder, WorldSpecificationFactionDesign design, float cost, bool deadBlueprint)
+        internal DesignBuildingEvent(Fleet builder, WorldSpecificationFactionDesign design, float cost, bool deadBlueprint, bool builtOnSite)
         {
             Builder = builder;
             Design = design;
             Cost = cost;
             IsDeadBlueprint = deadBlueprint;
+            BuiltOnSite = builtOnSite;
         }
 
         /// <summary>The fleet with the shipyard (usually the faction HQ). Game object.</summary>
@@ -1119,17 +1122,21 @@ namespace FtdModApi
         /// costs nothing up front (no material check); <see cref="Cost"/> is still the design's full cost.
         /// </summary>
         public bool IsDeadBlueprint { get; }
+
+        /// <summary>True for outposts and defence platforms: built complete where they will stand, paid for by the HQ.</summary>
+        public bool BuiltOnSite { get; }
     }
 
     /// <summary>An AI faction built a design.</summary>
     public sealed class DesignBuiltEvent : GameEvent
     {
-        internal DesignBuiltEvent(Fleet builder, WorldSpecificationFactionDesign design, float cost, bool deadBlueprint, Fleet fleet)
+        internal DesignBuiltEvent(Fleet builder, WorldSpecificationFactionDesign design, float cost, bool deadBlueprint, bool builtOnSite, Fleet fleet)
         {
             Builder = builder;
             Design = design;
             Cost = cost;
             IsDeadBlueprint = deadBlueprint;
+            BuiltOnSite = builtOnSite;
             Fleet = fleet;
         }
 
@@ -1147,6 +1154,9 @@ namespace FtdModApi
 
         /// <summary>True when it was placed as a zero-health wreck the faction repairs (see DesignBuildingEvent).</summary>
         public bool IsDeadBlueprint { get; }
+
+        /// <summary>True for outposts and defence platforms: built complete where they will stand, paid for by the HQ.</summary>
+        public bool BuiltOnSite { get; }
 
         /// <summary>The new fleet. Game object.</summary>
         public Fleet Fleet { get; }

@@ -351,8 +351,21 @@ namespace FtdModApi
         // Shell stats
         // ------------------------------------------------------------------------------------------
 
-        // Postfix on RailwayGunStats.GetStatsOfShell: pellet multipliers, then CramApi.ShellStats modifiers.
+        // Postfix on RailwayGunStats.GetStatsOfShell (tooltips, firepower, fire control): a shell packed for some seconds.
         private static void GetStatsOfShell_Postfix(RailwayGunStats __instance, float __0, RailwayGunShellStats __result)
+            => ApplyAll(__instance, __result, __0);
+
+        // Postfix on RailwayGunStats.GetStatsOfPackedShell (4.4.4): the shell in the gun now, which is the one it fires.
+        private static void GetStatsOfPackedShell_Postfix(RailwayGunStats __instance, RailwayGunShellStats __result)
+        {
+            if (__result == null) return;
+            float perSecond = __instance.TotalPerSec;
+            ApplyAll(__instance, __result, perSecond > 0f ? __result.TotalPayload / perSecond : 0f);
+        }
+
+        // Pellet multipliers, then CramApi.ShellStats modifiers. Bomblets, shotgun projectiles and cluster sub-shells are
+        // shares of this shell, worked out by the game afterwards.
+        private static void ApplyAll(RailwayGunStats __instance, RailwayGunShellStats __result, float packTime)
         {
             if (__result == null) return;
             var pellets = _guns.TryGetValue(__instance, out var gun) ? gun.Counts : CramPelletCount.None;
@@ -370,7 +383,7 @@ namespace FtdModApi
 
             var pipeline = CramApi.ShellStats;
             if (pipeline.IsEmpty) return;
-            var ctx = CramShellContext.Rent(__instance, __result, Mathf.Clamp(__0, 0f, __instance.MaxPackTime), pellets);
+            var ctx = CramShellContext.Rent(__instance, __result, Mathf.Clamp(packTime, 0f, __instance.MaxPackTime), pellets);
             try
             {
                 pipeline.Run(ctx);
@@ -456,6 +469,13 @@ namespace FtdModApi
                 FeatureId = Features.CramShellStats,
                 Target = () => PatchSpec.Method(typeof(RailwayGunStats), nameof(RailwayGunStats.GetStatsOfShell), typeof(float)),
                 Postfix = PatchSpec.Hook(typeof(CramPellets), nameof(GetStatsOfShell_Postfix))
+            };
+            yield return new PatchSpec
+            {
+                Id = "RailwayGunStats.GetStatsOfPackedShell: stats of the shell being fired",
+                FeatureId = Features.CramShellStats,
+                Target = () => PatchSpec.Method(typeof(RailwayGunStats), nameof(RailwayGunStats.GetStatsOfPackedShell)),
+                Postfix = PatchSpec.Hook(typeof(CramPellets), nameof(GetStatsOfPackedShell_Postfix))
             };
             yield return new PatchSpec
             {

@@ -110,7 +110,8 @@ namespace FtdModApi
 
         // The game's log file drops a line identical to one written less than 0.1 s of game time ago (the clock
         // stops while paused), and writes any one line at most 51 times per session. This copies that rule so a
-        // line the game would drop gets " (repeat N)" added and is written anyway.
+        // line the game would drop gets " (repeat N)" added and is written anyway. The game compares only the text before
+        // the first '|', so that is the part that has to differ.
         private const float GameRepeatWindow = 0.1f;
         private const int GameRepeatLimit = 50;
         private const int RepeatTrackLimit = 20000;
@@ -135,7 +136,9 @@ namespace FtdModApi
             {
                 return text;
             }
-            var key = (int)priority + "|" + (int)options + "|" + text + (e != null ? "|" + e : string.Empty);
+            int bar = text.IndexOf('|');
+            var compared = bar < 0 ? text : text.Substring(0, bar);
+            var key = (int)priority + "|" + (int)options + "|" + compared + (e != null ? "|" + e : string.Empty);
             lock (_repeats)
             {
                 if (!_repeats.TryGetValue(key, out var s))
@@ -152,7 +155,7 @@ namespace FtdModApi
                     s.Shown++;
                     return text;
                 }
-                return text + " (repeat " + s.Total + ")";
+                return compared + " (repeat " + s.Total + ")" + (bar < 0 ? string.Empty : " " + text.Substring(bar));
             }
         }
 

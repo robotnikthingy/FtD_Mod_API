@@ -38,9 +38,11 @@ namespace FtdModApi
         }
 
         /// <summary>
-        /// Value, kind and the game classes that read it (from the 4.3.4 code). Groups: Explosion, Detection,
-        /// SharedWeapon, FuelRefinery. Values with no readers in 4.3.4 (Detection.SteamTemperaturePerMaterial,
-        /// SharedWeapon.DamageAt0Health) and the Map/Game/Fuel/Shell groups are not included.
+        /// Value, kind and the game classes that read it (from the 4.4.4 code). Groups: Explosion, Detection,
+        /// SharedWeapon, FuelRefinery, UnderwaterDetection. Not included: values with no readers (Detection.SteamTemperaturePerMaterial,
+        /// SharedWeapon.DamageAt0Health, Explosion.ExtraEnergyLostOnBlockDestroyed, Explosion.IsSortBlocksToDamage), SharedWeapon.RecoilStepScale (worked out from the game clock on every call),
+        /// UnderwaterDetection.PropulsionNoisePerThrust (read in a method so small that Mono copies it into its callers), and the
+        /// Map/Game/Fuel/Shell groups. The offline patch checker reports readers missing from this list.
         /// </summary>
         private static readonly Def[] Defs =
         {
@@ -52,15 +54,14 @@ namespace FtdModApi
             new Def("Explosion", "NonDestroyedBlocksBlastPercent", TunableKind.Float, "CustomExplosion"),
             new Def("Explosion", "DamagedThresholdPercent", TunableKind.Float, "CustomExplosion", "ExplosionDamageDescription"),
             new Def("Explosion", "DamagedThresholdMaxDamage", TunableKind.Float, "CustomExplosion", "ExplosionDamageDescription"),
-            new Def("Explosion", "ExtraEnergyLostOnBlockDestroyed", TunableKind.Float, "CustomExplosion"),
             new Def("Explosion", "NonDamagedBlocksBlastPercent", TunableKind.Float, "CustomExplosion"),
             new Def("Explosion", "ExplosionBoost", TunableKind.Float, "CustomExplosion"),
-            new Def("Explosion", "IsSortBlocksToDamage", TunableKind.Bool, "CustomExplosion"),
             new Def("Explosion", "IsHitBlocksSeveralTimes", TunableKind.Bool, "CustomExplosion"),
+            new Def("Explosion", "OpenAxesForOpenAir", TunableKind.Int, "CustomExplosion"),
             new Def("Detection", "SmokeStrengthMultiplier", TunableKind.Float, "DetectionParametersAndMaths"),
             new Def("Detection", "SmokeVisibility", TunableKind.Float, "DetectionParametersAndMaths"),
             new Def("Detection", "ChaffStrengthMultiplier", TunableKind.Float, "ConstructableChaffManager"),
-            new Def("Detection", "SonarSignaturePerForce", TunableKind.Float, "MainConstruct"),
+            new Def("Detection", "SonarSignaturePerForce", TunableKind.Float, "MainConstruct", "UnderwaterDetectionTuning"),
             new Def("Detection", "SonarSignaturePerPower", TunableKind.Float, "FuelEngineNode"),
             new Def("Detection", "SoundEventDecayConstant", TunableKind.Float, "PassiveSignatureManager"),
             new Def("Detection", "SoundEventMinimumDecayPerSecond", TunableKind.Float, "PassiveSignatureManager"),
@@ -72,9 +73,22 @@ namespace FtdModApi
             new Def("Detection", "MaxECMSeedChangeInterval", TunableKind.Float, "MainConstruct"),
             new Def("Detection", "AimPointDetectionGracePeriod", TunableKind.Float, "Track"),
             new Def("Detection", "WarpVelocityCompensationPeriod", TunableKind.Float, "Track"),
-            new Def("SharedWeapon", "ProjectileArmor", TunableKind.Float, "CannonBarrelCommon", "CannonFiringPiece", "MissileInterceptor", "Projectile", "StatPanel", "StatsTab"),
+            new Def("Detection", "AimPointFreezesAfter", TunableKind.Float, "TargetObjectJustEnoughToFireUpon"),
+            new Def("Detection", "LostTrackErrorGrowthPerSecond", TunableKind.Float, "Track"),
+            new Def("Detection", "PassiveRangePerActiveEmitter", TunableKind.Float, "MainConstruct"),
+            new Def("UnderwaterDetection", "FlowNoisePerSubmergedFacePerSpeedSquared", TunableKind.Float, "UnderwaterDetectionTuning"),
+            new Def("UnderwaterDetection", "AcousticReachMultiplier", TunableKind.Float, "UnderwaterDetectionTuning"),
+            new Def("UnderwaterDetection", "AcousticBearingError", TunableKind.Float, "AiAcousticSensor"),
+            new Def("UnderwaterDetection", "AcousticRangeErrorFraction", TunableKind.Float, "AiAcousticSensor"),
+            new Def("UnderwaterDetection", "AcousticDetectionPeriod", TunableKind.Float, "AiAcousticSensor"),
+            new Def("UnderwaterDetection", "AcousticProcessingRequired", TunableKind.Float, "AiAcousticSensor"),
+            new Def("UnderwaterDetection", "SonarTrackerBearingError", TunableKind.Float, "AiSonarTracker"),
+            new Def("UnderwaterDetection", "SonarTrackerRangeErrorFraction", TunableKind.Float, "AiSonarTracker"),
+            new Def("UnderwaterDetection", "SonarTrackerDetectionPeriod", TunableKind.Float, "AiSonarTracker"),
+            new Def("UnderwaterDetection", "SonarTrackerProcessingRequired", TunableKind.Float, "AiSonarTracker"),
+            new Def("SharedWeapon", "ProjectileArmor", TunableKind.Float, "CannonBarrelCommon", "CannonFiringPiece", "CiwsController", "MissileInterceptor", "Projectile", "StatPanel", "StatsTab"),
             new Def("SharedWeapon", "HoldFireSecsAfterInit", TunableKind.Float, "ConstructableWeapon"),
-            new Def("SharedWeapon", "RecoilForce", TunableKind.Float, "AdvCannonFiringPiece", "CannonFiringPiece", "ShellModel_Propellant"),
+            new Def("SharedWeapon", "RecoilForce", TunableKind.Float, "ApsShellMaths", "AdvCannonFiringPiece", "CannonFiringPiece", "ShellModel_Propellant"),
             new Def("SharedWeapon", "HeatHeshDirectDamagePenaltyFactor", TunableKind.Float, "HighEnergyPenetrator", "SpallingGenerator"),
             new Def("SharedWeapon", "FragAP", TunableKind.Float, "AdvPooledProjectile", "CannonFiringPiece", "MissileExplosionHandler", "PooledCramProjectile", "ShellRackExplosions", "ShellRackPhysicalContainer", "StatPanel", "StatsTab"),
             new Def("SharedWeapon", "HeatFragFraction", TunableKind.Float, "MissileWarheads", "ShellModel_ExplosiveCharges"),
@@ -104,6 +118,11 @@ namespace FtdModApi
 
         /// <summary>Wrapper getters that pass a constant through (CustomExplosion.AirBleedPower => ExplosionConstants.AirBleedPower).</summary>
         private static readonly Dictionary<string, string> AliasClasses = new Dictionary<string, string> { { "Explosion", "CustomExplosion" } };
+
+        /// <summary>Groups whose game class isn't called "(Group)Constants".</summary>
+        private static readonly Dictionary<string, string> ClassNames = new Dictionary<string, string> { { "UnderwaterDetection", "UnderwaterDetectionTuning" } };
+
+        private static string ClassOf(string group) => ClassNames.TryGetValue(group, out var name) ? name : group + "Constants";
 
         private static TunableValue[] _slots = new TunableValue[0];
         private static Dictionary<MethodInfo, Def> _byGetter;
@@ -136,7 +155,7 @@ namespace FtdModApi
             var slots = new List<TunableValue>();
             foreach (var d in Defs)
             {
-                var constants = AccessTools.TypeByName(d.Group + "Constants");
+                var constants = AccessTools.TypeByName(ClassOf(d.Group));
                 var getter = constants == null ? null : AccessTools.PropertyGetter(constants, d.Name);
                 if (getter == null || !getter.IsStatic) continue;
 
@@ -183,7 +202,7 @@ namespace FtdModApi
         {
             Prepare();
             var defs = Defs.Where(d => d.Group == group && d.Value != null).ToList();
-            if (defs.Count == 0) throw new MissingMemberException(group + "Constants", "read-only values");
+            if (defs.Count == 0) throw new MissingMemberException(ClassOf(group), "read-only values");
 
             var tokens = new HashSet<int>(defs.SelectMany(d => d.Getters).Where(g => g.Module == GameAssembly.ManifestModule).Select(g => g.MetadataToken));
             var readerNames = new HashSet<string>(defs.SelectMany(d => d.Readers), StringComparer.Ordinal);
@@ -216,6 +235,33 @@ namespace FtdModApi
                 }
             }
             return found.Distinct().ToList();
+        }
+
+        /// <summary>
+        /// For the offline patch checker: game methods that read one of these values but are not on its reader list, so a change
+        /// to the value would not reach them.
+        /// </summary>
+        internal static IEnumerable<string> UnlistedReaders()
+        {
+            Prepare();
+            foreach (var group in Defs.Where(d => d.Value != null).GroupBy(d => d.Group))
+            {
+                var listed = new HashSet<MethodBase>(ReadingMethods(group.Key));
+                foreach (var type in CoverageScan.TopLevelTypes(GameAssembly))
+                {
+                    // A constants class may use its own values to work out another (derived) one.
+                    if (type.Name == ClassOf(group.Key) && !ClassNames.ContainsValue(type.Name)) continue;
+                    foreach (var m in CoverageScan.MethodsOf(type))
+                    {
+                        if (listed.Contains(m)) continue;
+                        foreach (var d in group)
+                        {
+                            var tokens = new HashSet<int>(d.Getters.Where(g => g.Module == GameAssembly.ManifestModule).Select(g => g.MetadataToken));
+                            if (CallsAny(m, tokens)) yield return $"{CoverageScan.Name(m)} reads {d.Group}.{d.Name}";
+                        }
+                    }
+                }
+            }
         }
 
         /// <summary>Raw IL scan for call/callvirt to one of the getter tokens (same approach as ShellParts).</summary>
@@ -261,7 +307,7 @@ namespace FtdModApi
             }
         }
 
-        private static string SpecId(string group) => $"{group}Constants read-only values: redirect the game code that reads them";
+        private static string SpecId(string group) => $"{ClassOf(group)} read-only values: redirect the game code that reads them";
 
         internal static IEnumerable<PatchSpec> Specs()
         {

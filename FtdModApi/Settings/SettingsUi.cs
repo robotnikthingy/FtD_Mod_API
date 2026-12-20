@@ -138,7 +138,7 @@ namespace FtdModApi.Settings
         {
             FtdApi.Log.Verbose(() => $"Settings window: Esc (capturing: {KeyBinds.Capturing != null}, capture ended frame {KeyBinds.CaptureEndedFrame}, frame {UnityEngine.Time.frameCount}).");
             // Esc while setting a key cancels that, not the window.
-            if (KeyBinds.Capturing != null || KeyBinds.CaptureEndedFrame >= UnityEngine.Time.frameCount - 1)
+            if (KeyBinds.Capturing != null || KeyBinds.EscapeUsedByCapture || KeyBinds.CaptureEndedFrame >= UnityEngine.Time.frameCount - 1)
             {
                 if (KeyBinds.Capturing != null) KeyBinds.CancelCapture();
                 return;

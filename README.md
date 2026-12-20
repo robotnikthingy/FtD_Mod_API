@@ -8,7 +8,7 @@ A shared modding API for From The Depths. FtdModApi owns the Harmony patches. Ot
   instead of every mod crashing or silently doing nothing.
 - Mods don't copy whole game methods into prefixes or ship their own Harmony.
 
-Built against FtD **4.3.4**.
+Built against FtD **4.4.4**.
 
 ## Layout
 
@@ -28,6 +28,7 @@ src/
     Cram/                    CRAM shell stats hook and modded CRAM pellets
     Missiles/                modded missile parts
     Aps/                     APS shell stats and loader timing hooks
+    Systems/                 hacking, smoke, detection, supply lines, the Problems tab
     lib/0Harmony.dll         Harmony 2.2.2 (net45), MIT licence
     ModFiles/                plugin.json + header.header deployed with the DLL
   Examples/ExampleBalanceMod a mod that uses only the API (no Harmony)
@@ -45,7 +46,9 @@ cd src
 dotnet build -c Release
 ```
 
-The build copies the API into `Documents\From The Depths\Mods\FtdModApi`. The example mods are only
+The build copies the API into the `Mods` folder of the game's player folder. Since 4.4.4 the game moves that folder out
+of Documents on its first start (to `AppData\LocalLow\Brilliant Skies\From_The_Depths`, or a folder the player picks); the
+build finds it in either place. Pass `-p:FtdUserDir="<folder>"` to use another. The example mods are only
 copied when you add `-p:DeployExamples=true`, and the test mod when you add `-p:DeployTestMod=true`. If the game is installed somewhere
 else, pass `-p:FtdManaged="<game>\From_The_Depths_Data\Managed"`. Pass `-p:FtdDeploy=false` to build
 without copying.
@@ -95,26 +98,28 @@ the load order of mods never changes the result.
 A modifier that throws is logged. After 5 failures it is switched off for the session, and the
 rest keep running.
 
-## Features (v0.28)
+## Features (v0.29)
 
-| Feature id | API | Game hook (4.3.4) | Notes |
+| Feature id | API | Game hook (4.4.4) | Notes |
 |---|---|---|---|
 | `Damage.ProjectileLaunch` | `DamageApi.ProjectileLaunch` | prefix on `ProjectileImpactState.Reset` | Starting kinetic damage and AP of APS, CRAM and simple-weapon shells and fragments. Affects penetration. |
 | `Damage.ProjectileSource` | `ctx.Source` | prefixes on the four pooled projectiles' `ActivateHere` | Optional. If it fails, `Source` is `Unknown` and launch modifiers still run. |
 | `Damage.Explosion` | `DamageApi.Explosion` | prefixes on both `ExplosionCreator.Explosion` overloads, with a depth guard | Every explosion: shells, missiles, PACs, ammo and fuel cook-offs, boilers, block deaths. |
 | `Damage.Block` | `DamageApi.Block` | transpiler on `Block.ApplyDamage(IDamageDescription, float)` after `CalculateDamage`, plus a prefix for precalculated (fire) damage | Every damage type, per block. Changes health removed only, not penetration or HUD numbers. |
 | `Damage.BlockDamagedEvent` | `DamageApi.BlockDamaged` | prefix and postfix on the same method | Notification after a block loses health. |
-| `Blocks.ArmourClass` | `BlockApi.ArmourClass` | postfix on `Block.GetArmourClass` (no overrides in 4.3.4) | Every block. Also changes what the block tooltip shows. Clamped to at least 1, as the game does. |
+| `Damage.PierceShed` | `DamageApi.PierceShed` | prefix on `PierceThump.Shed` | The damage a piercing shell, pulsed laser or particle beam sheds into the blocks around its hole. Can only be lowered. The shed damage itself arrives through `DamageApi.Block` as `Crash` (`ctx.IsPierceShed`). |
+| `Blocks.ArmourClass` | `BlockApi.ArmourClass` | postfix on `Block.GetArmourClass` (no overrides in 4.4.4) | Every block. Also changes what the block tooltip shows. Clamped to at least 1, as the game does. Not used for lasers (they work against fire resistance). |
 | `Blocks.Health` | `BlockApi.MaxHealth`, `BlockApi.SetHealthMultiplier` / `SetArmourMultiplier`, `"blockHealth"` / `"blockArmour"` in `FtdModApi.content.json` | transpiler on `Block.InitialiseCommon` and `Block.ProcessPossibleMaximumHealthChange` (passes the block to the health calculation) | Per block, when it is placed or loaded. Current health scales with it. |
-| `Settings.Menu` | `SettingsMenu.Open()`, `PlayerValues` | hotkey via `GameEvents.UpdateEvent` (no patch); optional prefix on `MainMenuAbstractTab.Done` adds Settings > Mod settings | In-game window: Game values / Mod values / Changed tabs with Default, Current and Player Value columns. Player values override everything and are saved to `Documents/From The Depths/FtdModApi.player.json`. Tooltips show a plain-language description of each value (`Tunables.Describe`, `FtdModApi.descriptions.json`). |
-| `Tunables` | `Tunables.Set/Add/Multiply`, `Tunables.RegisterSystem`, `FtdModApi.tunables.json` | none: the game's `*Constants` classes are plain static fields it never writes | 397 game values in 4.3.4 (APS, missile, CRAM, laser, PAC, plasma, steam, fuel, propulsion, jets, campaign and more), plus every value mods register in their own systems. |
-| `Tunables.ReadOnly` | same as `Tunables` (keys like `Explosion.AirBleedPower`) | transpilers on every game method that reads the getters (raw IL scan of the reader classes), one optional patch per group | 57 values in the Explosion, Detection, SharedWeapon and FuelRefinery groups that the game declares as read-only getters. Only values whose readers were redirected are listed. |
+| `Blocks.StoppingPower` | `BlockApi.StoppingPower`, `BlockApi.SetStoppingPower`, `"blockStoppingPower"` in `FtdModApi.content.json` | transpiler on `Block.ApplyDamage` and `Block.DamageItWouldUse` (passes the block along with the item's value) | How much of a piercing hit a block can take before the hit carries on through it. -1 = no limit. |
+| `Settings.Menu` | `SettingsMenu.Open()`, `PlayerValues` | hotkey via `GameEvents.UpdateEvent` (no patch); optional prefix on `MainMenuAbstractTab.Done` adds Settings > Mod settings | In-game window: Game values / Mod values / Changed tabs with Default, Current and Player Value columns. Player values override everything and are saved to `FtdModApi.player.json` in the game's player folder. Tooltips show a plain-language description of each value (`Tunables.Describe`, `FtdModApi.descriptions.json`). |
+| `Tunables` | `Tunables.Set/Add/Multiply`, `Tunables.RegisterSystem`, `FtdModApi.tunables.json` | none: the game's `*Constants` classes are plain static fields it never writes | 456 game values in 4.4.4 (APS, missile, CRAM, laser, PAC, plasma, steam, fuel, propulsion, jets, campaign and more), plus every value mods register in their own systems. |
+| `Tunables.ReadOnly` | same as `Tunables` (keys like `Explosion.AirBleedPower`) | transpilers on every game method that reads the getters (raw IL scan of the reader classes), one optional patch per group | 69 values in the Explosion, Detection, UnderwaterDetection, SharedWeapon and FuelRefinery groups that the game declares as read-only getters. Only values whose readers were redirected are listed. |
 | `Content.Items` | `Content.HideItem/HidePrefab/ReplaceItem`, `FtdModApi.content.json` | postfix on `Configured.RunReplacements` (when FtD builds its content, after plugins load) | Hide removes from build menu and search; replace converts every existing copy in blueprints, saves and campaign designs (the game's own item-replacement system). |
 | `Content.PreventPaste` | `Content.PreventPaste/PreventPasteFromModFolder`, JSON `preventPaste`, `preventPasteModFolders` | prefix on the `PrefabCommand` constructor (filtered copy of the prefab); optional prefix/finalizer on `cBuild.PerformPrefabOperation` for the player message | Blocks left out of build-tool prefab pastes; blueprints, saves, retrofits and undo are unchanged. |
 | `Content.ShellParts` | `Content.HideShellPart` | postfix on `ShellModuleDictionary.GetAllModulesTypes` | Removes parts from the ammo customiser; existing shells keep working. |
 | `Content.ShellPartRegistry` | `ShellParts.Register` | postfix on `ShellModuleDictionary.GenerateDictionary` | New APS shell parts, saved under a permanent number derived from their id. |
-| `Content.ShellPartBehaviour` | (automatic) | transpilers on the `ShellModel_*` stat classes, projectile flight, firing, ejection and the part settings UI | Modded parts act as their `BehavesAs` game part wherever the game checks part types. |
-| `Cram.ShellStats` | `CramApi.ShellStats` | postfix on `RailwayGunStats.GetStatsOfShell` | A CRAM shell's kinetic, AP, health, HE, frag, EMP and fire values. Also used for the gun's tooltip and fire control, so modifiers must be pure calculations. |
+| `Content.ShellPartBehaviour` | (automatic) | transpilers on the `ShellModel_*` and `ShellModifierAggregation` stat classes, projectile flight, firing, ejection and the part settings UI | Modded parts act as their `BehavesAs` game part wherever the game checks part types. |
+| `Cram.ShellStats` | `CramApi.ShellStats` | postfixes on `RailwayGunStats.GetStatsOfPackedShell` (the shell being fired) and `GetStatsOfShell` (tooltips, firepower) | A CRAM shell's kinetic, AP, health, HE, frag, EMP and fire values. Also used for the gun's tooltip and fire control, so modifiers must be pure calculations. With a shotgun barrel, bomb chute or cluster fuse this is the whole shell, which the game then splits. |
 | `Content.CramPellets` | `CramPellets.Register`, `"cramPellets"` in `FtdModApi.content.json` | prefix/postfix on `CannonPackerAddon.UpdateConnectedTypeInfo`, postfixes on `CannonAutoLoader.SeeConnections` and `CramNode.PriorToSendingOutFeelers`, optional tooltip postfix | New pellet blocks: a copy of a game pellet (ItemDup file) with its own per-pellet multipliers. |
 | `Content.MissilePartRegistry` | `MissileParts.Register` / `Register<T>`, `"missileParts"` in `FtdModApi.content.json` | adds to the game's missile part tables (`R_Missiles`) at the main menu; postfixes on the part property getters and `MissileBlueprint.GetLoadVolume`; optional prefix on `MissileBlueprintPersistence.UnserializeComponent` | New missile parts saved under a permanent number. Missing modded parts load as a body instead of breaking the missile. |
 | `Content.MissilePartBehaviour` | (automatic) | transpilers on the missile classes that check part numbers (blueprint, warheads, explosion, triggering, movement, detection, mesh, launchpad, designer stats) | Modded parts count as their game part. Saving, copying and designer selection keep the real number. |
@@ -127,29 +132,36 @@ rest keep running.
 | `Events.Constructs.Lifecycle` | `Events.Constructs.Spawned` / `Despawned` | postfix on `BlueprintInitialisation.Run`, prefix on `MainConstruct.DestroyCompletely` | Every way a craft appears or is removed. |
 | `Events.Constructs.Play` | `Playing` / `Played`, `Pulling` / `Pulled` | prefixes on `ForcePlayingAndPulling.PlayForce` / `PullForce`; `Force.MakeInPlay` / `MakeOutOfPlay` | Campaign in and out of play. The "...ing" events are cancellable. |
 | `Events.Constructs.Scrap` | `Scrapping` / `Scrapped`, `Defeating` | `MainConstructScrapping.StartScrap`, prefix on `EnemyConstructableStateChecker.DisposeOf` | `Defeating` has the clean-up rule (AI dead, sunk, ...); cancelling resets the countdown. |
-| `Events.Constructs.Team` | `TeamChanging` / `TeamChanged` | prefix on `FleetForceChangeSync._ChangeForceTeam`, `Force.SetTeam` | Captures. |
-| `Events.Constructs.Subconstructs` | `SubconstructAdded` / `SubconstructRemoved` | postfix on `ConstructBasics.InitialiseSubConstructable`, prefix on `SubConstruct.DestroyCompletely` | Turrets, spin blocks, pistons. |
-| `Events.Blocks.Build` | `Events.Blocks.Placing` / `Placed`, `Removing` / `Removed` | prefixes on `mBuild.Server_PlaceBlockOnConstructable` / `Server_ReplaceBlock` / `Server_PlaceSubConstructableOnConstructable` / `Server_RemoveBlock`; `ConstructBasics.AddBlock` / `PermanentlyRemoveBlock` | Placing (blocks, replacements, turrets) and Removing are cancellable (host). Placing runs before the game's own fit and cost checks. |
+| `Events.Constructs.Team` | `TeamChanging` / `TeamChanged` | prefix on `FleetForceChangeSync._ChangeForceTeam`, `Force.SetTeam`; hacks ask earlier, in `HackingCaptureManager.Capture` | Boarding and hacking (`IsHack`). Cancelling a hack costs the craft nothing. |
+| `Events.Constructs.Subconstructs` | `SubconstructAdded` / `SubconstructRemoved` | postfix on `ConstructBasics.InitialiseSubConstructable`, prefix on `SubConstruct.DestroyCompletely` | Turrets, spin blocks, ball joints, ball turrets, pistons. |
+| `Events.Blocks.Build` | `Events.Blocks.Placing` / `Placed`, `Removing` / `Removed` | prefixes on `mBuild.Server_PlaceBlockOnConstructable` / `Server_PlaceSubConstructableOnConstructable` / `Server_RemoveBlock` / `Server_RemoveBlocks`, `ReplaceBlockCommand.Execute`, `ArmorRefitGroup.Apply`, `bBuild.LoadSubConstructable`; `ConstructBasics.AddBlock` / `PermanentlyRemoveBlock(s)` | Placing (blocks, replacements, armour refits, turrets, saved sub-objects, gait driver legs) and Removing are cancellable (host). Placing runs before the game's own fit and cost checks, and before a replacement or refit removes anything, so cancelling keeps the old block. Mirrored copies are events of their own. |
 | `Events.Blocks.Destroyed` | `Events.Blocks.Destroyed` | `Block.MainThreadHealthIsZeroSoKill` | With the damage and the gunner. |
 | `Events.Blocks.Repaired` | `Events.Blocks.Repaired` | postfix on `AllConstruct.BlockRepairedSoPerformAllActions` | Any repair. |
 | `Events.Weapons` | `Events.Weapons.Firing` / `Fired` | transpiler on `ConstructableWeapon.Fire`: its `WeaponFire` call goes through the API | Every weapon type, after the game's readiness checks. `Firing` is cancellable and runs on the calling thread (often an AI worker thread). |
-| `Events.Aps` | `Events.Aps.ShellFired` | postfix on `AdvCannonFiringPiece.MainThreadFireCallback` | Shell design, projectile, rail draw. |
-| `Events.Cram` | `Events.Cram.ShellFired` / `Packed` | `CannonFiringPiece.MainThreadFire`, `RunPacking` | |
+| `Events.Aps` | `Events.Aps.ShellFired` | `AdvCannonFiringPiece.MainThreadFireCallback`, `AdvProjectilePool.ActivateHere` | Shell design, projectile, rail draw. |
+| `Events.Cram` | `Events.Cram.ShellFired` / `ProjectileReleased` / `Packed` | `CannonFiringPiece.MainThreadFire`, `FireOne`, `RunPacking` | ShellFired once per shot, with every projectile; ProjectileReleased once per shell, shotgun projectile or bomblet. |
 | `Events.Missiles` | `Events.Missiles.Launched` / `Reloaded` / `Detonated` | `LaunchpadAbstract.PrepareAndFireMissile`, `MissileTube.Reload`, `MissileExplosionHandler.ExplodeNow` (+ optional prefixes on fuse, collision, interceptor and breadboard callers for the cause) | Detonated has the cause (impact, fuse, shot down, expired, interceptor, scripted) and whether it was armed. |
-| `Events.Projectiles` | `Events.Projectiles.Hit` / `Detonated` / `Damaged` / `ShieldHit` | `ProjectileDamage.ProcessOne`; `Explode` on the APS, CRAM and simple-weapon shell pools; `Projectile.ReduceHealth`; postfix on `ShieldProjector.Reflect` | Hit has health before/after (kill detection). Damaged covers missiles and shells being shot at. ShieldHit runs on the projectile thread and can change whether the shot is reflected. |
-| `Events.Session` | `Events.Session.ModeChanging` / `ModeChanged`, `Saving` / `Saved` / `Loaded`, `Paused` / `Unpaused` / `TimeScaleChanged`, `GameFinished`, `Quitting`; `ModSaveData` | `ModeChanger.DoPrior` / `DoStart`, `PlanetFileSaveLoad.SaveToSlot` / `OpenSaveSlot`, `GameSpeedManager.SetTimeScale`, `VictoryAssessment._Client_GameFinished`, native `GameEvents.PreGameQuit` | Mod save data is one string per mod per save, stored in `FtdModApi.moddata.json` in the save's folder. |
-| `Events.Players` | `Events.Players.Added` / `Removed`, `AvatarSpawned` / `AvatarDied`, `SeatEntering` / `SeatEntered` / `SeatLeft`, `PrefabPlacing` / `PrefabPlaced`, `ChatSending` / `ChatReceived` | `StaticPlayers.Register/UnregisterPlayer`, `bAvatar.DoTheSpawn`, `sHealth.ForceDie`, the chair methods of `s/bTeleportAndHold`, `PrefabSaveAndLoad.PlacePrefab(Local)`, `ChatLog.Send` / `_AddChatEntry` | Chat exists in multiplayer only. ChatSending can change or cancel a message. |
-| `Events.Resources` | `Events.Resources.Gaining` / `Gained`, `Dumping` / `Dumped`, `Harvested`, `Transferred` | `ResourceStoreAbstract.GiveResourceAndExp` (+ `DumpPickupManager.PickupDumpedResources` for the source), `ResourceDumpSync.CreateNewDump` / `_CreateNewDump`, `ResourceGathererAbstract.Run` + `MapResourceZone.HowMuchResourceCanITake`, `SupplyGroupProcessingFtdSingleton.MakeEvents` | Gaining and Dumping can change the amounts or cancel. Harvested is added up per craft per second (craft in play only). |
-| `Events.Campaign` | `Events.Campaign.FleetCreated` / `FleetRemoved`, `FleetOrdered` / `FleetWaypointReached`, `TerritoryChanging` / `TerritoryChanged`, `FactionEliminated`, `RelationsChanged`, `BattlePreparing` / `BattleStarted` / `BattleEnded` / `BattleCancelled`, `BlockadeStarted` / `BlockadeEnded`, `OffscreenBattleStarted` / `OffscreenBattleEnded` / `OffscreenForceKilled`, `DesignBuilding` / `DesignBuilt` | `FleetManager.AddFleetToList` / `RemoveFleet`, `CampaignSync.(_)ChangeBoardOwner`, `AreaNeutralizer`, `FactionRelations`, `BattleOrchestratorSync` + `EndBattleInfo.PerformTheBattleEnd`, `BlockadeManager.RunBlockadeChecks`, `OffscreenFactionBattleCoordinator`, `BattleStarterCore.OnKilled`, `HandleBuilding.ExecuteBuildOrder` + `AiUnitSpawner.SpawnExactThing` | TerritoryChanging can give the square to another faction or cancel; DesignBuilding can stop an AI build. |
+| `Events.Projectiles` | `Events.Projectiles.Hit` / `Detonated` / `Damaged` / `ShieldHit` | `ProjectileDamage.ProcessOne`; `Explode` on the APS, CRAM and simple-weapon shell pools and `PooledCramProjectile.Split`; `Projectile.ReduceHealth`; postfix on `ShieldProjector.Reflect` | Hit has health before/after (kill detection). Damaged covers missiles and shells being shot at. ShieldHit runs on the projectile thread and can change whether the shot is reflected; it has the projectile's diameter and the game's chance. |
+| `Events.Session` | `Events.Session.ModeChanging` / `ModeChanged`, `Saving` / `Saved` / `SaveFailed` / `Loaded`, `Paused` / `Unpaused` / `TimeScaleChanged`, `GameFinished`, `Quitting`; `ModSaveData` | `ModeChanger.DoPrior` / `DoBeforeReveal`, `PlanetFileSaveLoad.SaveToSlot` / `TryOpenSaveSlot`, `LobbyConnectionAndBasicInfoManager.ServerCode_LoadAMap`, `GameSpeedManager.SetTimeScale`, `VictoryAssessment._Client_GameFinished`, native `GameEvents.PreGameQuit` | Mod save data is one string per mod per save, stored in `FtdModApi.moddata.json` in the save's folder. |
+| `Events.Players` | `Events.Players.Added` / `Removed`, `AvatarSpawned` / `AvatarDied`, `SeatEntering` / `SeatEntered` / `SeatLeft`, `PrefabPlacing` / `PrefabPlaced`, `ChatSending` / `ChatReceived` | `StaticPlayers.Register/UnregisterPlayer`, `bAvatar.DoTheSpawn`, `sHealth.ForceDie`, the chair methods of `s/bTeleportAndHold`, `PrefabSaveAndLoad.PlacePrefab(Local)`, `ChatLog.Send` / `_AddChatEntry` | Chat exists in multiplayer only. ChatSending can change or cancel a message. Undoing an erase doesn't raise `PrefabPlaced` (in multiplayer it does, as a prefab named "temp"). |
+| `Events.Resources` | `Events.Resources.Gaining` / `Gained`, `Dumping` / `Dumped`, `Harvested`, `Transferred` | `ResourceStoreAbstract.GiveResourceAndExp` (+ `DumpPickupManager.GiveToForce` for the source), `ResourceDumpSync.CreateNewDump` / `_CreateNewDump`, `ResourceGathererAbstract.Run` + `MapResourceZone.HowMuchResourceCanITake`, `SupplyGroupProcessingFtdSingleton.MakeEvents` | Gaining and Dumping can change the amounts or cancel. Harvested is added up per craft per second (craft in play only), after the supply lines option. |
+| `Events.Campaign` | `Events.Campaign.FleetCreated` / `FleetRemoved`, `FleetOrdered` / `FleetWaypointReached`, `TerritoryChanging` / `TerritoryChanged`, `FactionEliminated`, `RelationsChanged`, `BattlePreparing` / `BattleStarted` / `BattleEnded` / `BattleCancelled`, `BlockadeStarted` / `BlockadeEnded`, `OffscreenBattleStarted` / `OffscreenBattleEnded` / `OffscreenForceKilled`, `DesignBuilding` / `DesignBuilt`, `PlayerBuilding` / `PlayerBuilt`, `VictoryAssessing` | `FleetManager.AddFleetToList` / `RemoveFleet`, `CampaignSync.(_)ChangeBoardOwner`, `AreaNeutralizer`, `FactionRelations`, `BattleOrchestratorSync` + `EndBattleInfo.PerformTheBattleEnd`, `BlockadeManager.RunBlockadeChecks`, `OffscreenFactionBattleCoordinator`, `BattleStarterCore.OnKilled`, `HandleBuilding.ExecuteBuildOrder` + `AiUnitSpawner.SpawnExactThing`, `ForceManager.BuildDeadBlueprintBesideForce`, `InstanceVictoryConditions.AssessConditions` | TerritoryChanging can give the square to another faction or cancel; DesignBuilding can stop an AI build, PlayerBuilding a player's from the map; VictoryAssessing takes victory rules of your own. |
 | `Events.Ai` | `Events.Ai.TargetSpotted` / `TargetLost` / `PrimaryTargetChanged`, `MovementChanged` / `FiringChanged` / `RoutineChanged` | `AITargetManager.TargetDetected` / `Update` (detection thread), each mainframe's settings compared once a frame (`AiNode.OnUpdate`) | Raised once per AI mainframe. Mode changes skip blueprint loading. |
-| `Events.Detection` | `Events.Detection.ContactMade`, `IncomingProjectile` | `DetectionParametersAndMaths.ProvideADetectionOnThisConstruct`, `MissileWarningManager.MissileDetected` | Works without a mainframe. IncomingProjectile reports a projectile once per craft (again after 5 s out of sight). |
+| `Events.Detection` | `Events.Detection.ContactMade`, `IncomingProjectile` | `DetectionParametersAndMaths.ProvideADetectionOnThisConstruct`, `MissileWarningManager.MissileDetected` | ContactMade needs an AI mainframe; IncomingProjectile works without one. IncomingProjectile reports a projectile once per craft (again after 5 s out of sight). |
 | Mod keybinds | `KeyBinds.Register(modId, id, name, new KeyCombo(KeyCode.K, KeyModifiers.Ctrl))`, `bind.OnPressed(...)`, `Events.Input.KeyPressed` / `KeyReleased` | none (polled on the game's frame update) | Players rebind them in the settings window's Keybinds tab; saved to `FtdModApi.keybinds.json`. Not fired while typing in a text box. |
 | Lua | `LuaFunctions.Register(modId, name, call => ...)` (Lua: `Mods.<ModId>.<Name>(...)`), `Events.Lua.ScriptError` / `Logged` | `LuaMaster.CreateSandbox`, `LuaBox.RunLuaUpdate` / `SetLuaCode`, `LuaBinding.Log` / `LogToHud` | Lua runs on the host only. An exception in a mod function stops that Lua box with the message, like a Lua error. |
+| `Events.Hacking` | `Events.Hacking.Latching` / `Latched`, `Progressed`, `Broken`, `Capturing` / `Captured` | `HackingCaptureManager.NewLink` / `DropBrokenLinks` / `Capture` | Hacking cables. Latching and Capturing are cancellable; Capturing can change the materials the craft keeps. |
+| `Events.Walkers` | `Events.Walkers.FootPlanted` | postfix on `ClampyFoot.Clamp` | A clampy foot took hold (a walker's step). |
+| `Hacking.Rules` | `HackingApi.Strength`, `CaptureTime`, `IsBeingHacked`, `ProgressOf` | postfixes on `HackingCaptureManager.SumOverMainframes`, `HackingCaptureCalcs.CaptureTimeSeconds` | The game's hacking numbers are fixed in its code, so this is the way to balance it. |
+| `Smoke.Obscuration` | `SmokeApi.Obscuration`, `SmokeApi.LayCloud` | postfix on `LaserDamageHelper.TotalSmokeBetweenPoints` | What smoke does to lasers, LAMS, cameras and laser trackers; LayCloud makes a cloud from code. |
+| `Detection.Signatures` | `DetectionApi.SignatureRange` | postfixes on the eight `MainConstruct.Assess...Range` methods | How far away each craft can be noticed, by kind: noise, sonar, radar, heat, sight, wireless. |
+| `Campaign.SupplyLines` | `CampaignApi.SupplyLine` | postfix on `SupplyLineRule.Update` | The share each resource zone delivers, also when the game's option is off. |
+| `Build.Problems` | `BuildProblems.AddCheck` | none: the game takes extra checks | A mod's own warnings and errors in the Problems tab. |
 | `Events.Ui` | `Events.Ui.WindowOpening` / `WindowOpened` / `WindowClosed`, `BlockInteracting` / `BlockInteracted` | `GuiDisplayBase.ActivateUi`, `GuiStore.AddRequest` / `Pop*`, `cInteract.PerformSecondary` | Window events carry the window's class name and what it shows (`Focus`, e.g. the block). Opening and interacting can be cancelled. |
 | Breadboard components | `BreadboardComponents.Register<T>(modId, id, name, description, kinds)` with `T : ModBreadboardComponent` | `Board.MakeSystem` (prefix), `Board.OnPackageAddedToSystem`, `Board.Load`, the component editor titles | Vehicle, AI and missile breadboards. Components of a mod that isn't installed are kept (shown as missing) with their settings and links. |
 | ModNet | `ModNet.Channel(modId, name)`, `channel.OnReceive(m => ...)`, `SendToHost` / `SendToClients` / `SendTo` / `SendToClientsExcept`, `ModNet.Peers`, `PeerJoined` / `PeerLeft` | none: the game's own network messages (identity 873) | Only machines running the API take part; a handshake says which channels each side has. In single player `SendToHost` arrives on this machine through the game's message code; `ModNetLoopback` delivers host-to-client messages locally too. |
 | Craft data and modules | `CraftData.Get/Set(craft, modId, key, ...)`, `GetJson/SetJson`; `CraftModules.Register<T>(modId, id)` with `T : CraftModule` (`OnSpawned(saved)`, `OnSave()`, `OnUpdate()`, `OnRemoved()`) | `MainConstruct.InitialiseStage2`, `MainConstruct.Save`, `MainConstruct.DestroyCompletely` | Saved in the blueprint's own data dictionary, so it travels with blueprint files, campaign saves and craft going out of play and back. Values of mods that aren't installed are kept. |
-| `Lifecycle.MainMenu` | `Lifecycle.WhenMainMenuReady`, `Lifecycle.MainMenuEntered` | postfix on `MainMenuChangeSequence.StartFromChange` | For code that needs UI styles loaded (the delayed-patching trick several mods copy). |
+| `Lifecycle.MainMenu` | `Lifecycle.WhenMainMenuReady`, `Lifecycle.MainMenuEntered` | postfixes on `MainMenuChangeSequence.StartFromChange` (WhenMainMenuReady: every launch) and `OnWorldRevealed` (MainMenuEntered: the menu is on screen) | For code that needs UI styles loaded (the delayed-patching trick several mods copy). |
 
 ### Tunables
 
@@ -162,10 +174,12 @@ Tunables.Multiply("MyMod", "AdvCannon.BaseReloadTime", 1.5);   // slower APS rel
 Tunables.Set("MyMod", "Missile.BaseHealth", 900);                  // tougher missiles
 ```
 
-78 more values (Detection, Explosion, SharedWeapon, FuelRefinery, and some Game and Map values) are
-read-only getters (`public static float X => 3f;`), not fields, so they aren't tunables. Changing them
-would need getter patches, and Mono can inline such tiny methods into their callers, which bypasses the
-patch. They'll be handled case by case with patches on the code that uses them.
+69 more values (Explosion, Detection, UnderwaterDetection, SharedWeapon and FuelRefinery) are read-only getters in the game
+(`public static float X => 3f;`). Mono can copy such tiny methods into their callers, so the API redirects the code that reads
+them instead (`Tunables.ReadOnly`). They work like any other tunable. Some Game, Fuel and Map values are still read-only.
+
+When a game update renames a value, the API moves changes made under the old name to the new one. `FtdModApi_tunables.txt` lists
+the current names.
 
 A balance mod needs no code at all: put `FtdModApi.tunables.json` in a mod folder with a `header.header`
 (see `Examples/ExampleDataOnlyMod`). Contributions from several mods combine in priority order,
@@ -198,6 +212,21 @@ block (guid, name, class, tab) grouped by folder. The same rules work from a
 
 `ContentIds.Register("ApsShellPart", "MyMod.Cordite")` gives a numeric id that is identical on every
 machine and launch, for content the game saves as numbers. The shell-part registry will use it.
+
+Hiding a block also hides its mirrored version when that sits in the block's own sub menu. Armour refit can still turn existing
+blocks into a hidden one; cancel `Events.Blocks.Placing` (Kind `Replace`) to stop that.
+
+### Block health, armour and stopping power
+
+```csharp
+BlockApi.SetHealthMultiplier("MyMod", "Metal Block", 1.25f);
+BlockApi.SetArmourMultiplier("MyMod", "Metal Block", 1.1f);
+BlockApi.SetStoppingPower("MyMod", "Metal Duct (3x3)", 2000f);   // -1: no limit, stops a hit up to its full health
+BlockApi.StoppingPower.Add("MyMod", ctx => { if (ctx.StoppingPower > 0) ctx.StoppingPower *= 1.5f; });
+```
+
+Stopping power (game 4.4.4) is the most one piercing hit can take from a large block before it carries on through. The same as
+JSON: `"blockHealth"`, `"blockArmour"` and `"blockStoppingPower"` in `FtdModApi.content.json`.
 
 ### New APS shell parts
 
@@ -334,6 +363,45 @@ ApsApi.SetLoaderTimeFactor("MyMod", "Autoloader (8m shells)", 0.75f);
 Data-only: `"apsLoaders": { "Autoloader (8m shells)": 0.75 }` in `FtdModApi.content.json`. Shell stats are worked
 out when the game builds a shell design, so the ammo customiser shows the changed numbers.
 
+### Systems new in game 4.4.4
+
+```csharp
+// Hacking cables: harder to hack, and the captor gets more.
+HackingApi.Strength.Add("MyMod", ctx => { if (!ctx.IsAttack) ctx.Strength += 20f; });
+Events.Hacking.Capturing.Subscribe("MyMod", e => e.MaterialKept = 0.9f);           // or e.Cancel()
+
+// Armour piercing: less damage spread around the hole for one kind of armour. (It can only be lowered.)
+DamageApi.PierceShed.Add("MyMod", ctx => { if (ctx.BlockName == "Heavy Armour") ctx.Shed *= 0.5f; });
+
+// Quieter ships; smoke that cameras see through better; smoke from code (a payload, a missile part, ...).
+DetectionApi.SignatureRange.Add("MyMod", ctx => { if (ctx.Kind == SignatureKind.Acoustic) ctx.Range *= 0.8f; });
+SmokeApi.Obscuration.Add("MyMod", ctx => { if (!ctx.IsLaser) ctx.Smoke *= 0.5f; });
+SmokeApi.LayCloud(position, strength: 1000f, craft);
+
+// Campaign: supply lines, a limit on what players build from the map, and a victory rule of your own.
+CampaignApi.SupplyLine.Add("MyMod", ctx => ctx.Factor = Math.Max(ctx.Factor, 0.5f));
+Events.Campaign.PlayerBuilding.Subscribe("MyMod", e =>
+{
+    if (e.Cost > 100000f) { e.Reason = "Too big for this campaign."; e.Cancel(); }
+});
+Events.Campaign.VictoryAssessing.Subscribe("MyMod", e =>
+{
+    if (convoyDelivered) e.EndGame(playerFaction, wins: true, "Convoy delivered", "The convoy made it. You win.");
+});
+
+// Your own lines in the game's Problems tab (vehicle info screen, V).
+BuildProblems.AddCheck("MyMod", p =>
+{
+    foreach (var drive in MyDrivesOn(p.Craft))
+        if (!drive.HasFuel) p.Warning(drive, "This drive has no fuel tank connected.");
+});
+```
+
+- Smoke, signature, shed and stopping power modifiers run on worker threads, several at once: keep them fast and free of shared state.
+- A game ended by `EndGame` no longer counts for the leaderboard.
+- Don't add values to the game's own lists of gaits, cluster shapes, smoke patterns or victory conditions. The game saves those as
+  bare numbers, so a design or campaign using one would break without your mod.
+
 ### Your own systems and values
 
 A mod that adds its own weapon or mechanic publishes its numbers as a system. They then work exactly like the
@@ -369,7 +437,7 @@ to 500 mm where no mod raises the cap. Players can set the cap directly in the s
 Press **Ctrl+Shift+M** anywhere (or main menu > Settings > Mod settings). Every tunable (the game's, the unlocked
 read-only ones, and every mod system's) is listed with its **Default**, **Current** value and a **Player Value**
 box. A Player Value overrides every mod and the game; clearing it hands control back. Player values are saved to
-`Documents/From The Depths/FtdModApi.player.json` when the window closes, outside the Mods folder so Workshop
+`FtdModApi.player.json` in the game's player folder when the window closes, outside the Mods folder so Workshop
 updates never touch them. The tooltip on each value starts with a plain-language description of what it does,
 then lists which mods change it. The search box also matches descriptions.
 
@@ -417,7 +485,7 @@ Events.Ticks.EverySecond.Subscribe("MyMod", e => UpdateHud());
   clients spawn their own copies of craft and blocks), or **Local** (the local player's machine). Cancellable events
   are host-only, so a client can't veto the host.
 - **Threads:** events run on the main thread (`channel.Thread == EventThread.Main`), except `Weapons.Firing` and
-  `Projectiles.ShieldHit`, which must be answered immediately and run on whatever thread the game is on, usually an AI worker thread (`EventThread.Any`): keep
+  `Projectiles.ShieldHit`, which must be answered immediately and run on whatever thread the game is on, usually a worker thread, and possibly several at the same time (`EventThread.Any`): keep
   those handlers fast, thread-safe, and away from Unity objects. Events whose game code runs on a worker thread but that
   can't be cancelled (`Weapons.Fired`) are queued to the main thread and arrive at most a frame later.
 - **Cost:** the patch behind an event is applied the first time any mod subscribes, so unused events cost nothing and
@@ -439,22 +507,22 @@ Events.Ticks.EverySecond.Subscribe("MyMod", e => UpdateHud());
 | `Events.Blocks` | `Placing`/`Placed`, `Removing`/`Removed`, `Destroyed`, `Repaired` |
 | `Events.Weapons` | `Firing` (cancellable, any thread), `Fired` |
 | `Events.Aps` | `ShellFired` |
-| `Events.Cram` | `ShellFired`, `Packed` |
+| `Events.Cram` | `ShellFired`, `ProjectileReleased`, `Packed` |
 | `Events.Missiles` | `Launched`, `Reloaded`, `Detonated` |
 | `Events.Projectiles` | `Hit`, `Detonated`, `Damaged`, `ShieldHit` (any thread, can change the reflection) |
-| `Events.Session` | `ModeChanging`, `ModeChanged`, `Saving`, `Saved`, `Loaded`, `Paused`, `Unpaused`, `TimeScaleChanged`, `GameFinished`, `Quitting` |
+| `Events.Session` | `ModeChanging`, `ModeChanged`, `Saving`, `Saved`, `SaveFailed`, `Loaded`, `Paused`, `Unpaused`, `TimeScaleChanged`, `GameFinished`, `Quitting` |
 | `Events.Players` | `Added`, `Removed`, `AvatarSpawned`, `AvatarDied`, `SeatEntering` (cancellable), `SeatEntered`, `SeatLeft`, `PrefabPlacing` (cancellable), `PrefabPlaced`, `ChatSending` (cancellable, editable), `ChatReceived` |
 | `Events.Resources` | `Gaining` (cancellable, editable, any thread), `Gained`, `Dumping` (cancellable, editable, any thread), `Dumped`, `Harvested` (per craft per second), `Transferred` |
-| `Events.Campaign` | `FleetCreated`, `FleetRemoved`, `FleetOrdered`, `FleetWaypointReached`, `TerritoryChanging` (cancellable, new owner settable), `TerritoryChanged`, `FactionEliminated`, `RelationsChanged`, `BattlePreparing`, `BattleStarted`, `BattleEnded`, `BattleCancelled`, `BlockadeStarted`, `BlockadeEnded`, `OffscreenBattleStarted`, `OffscreenBattleEnded`, `OffscreenForceKilled`, `DesignBuilding` (cancellable), `DesignBuilt` |
+| `Events.Campaign` | `FleetCreated`, `FleetRemoved`, `FleetOrdered`, `FleetWaypointReached`, `TerritoryChanging` (cancellable, new owner settable), `TerritoryChanged`, `FactionEliminated`, `RelationsChanged`, `BattlePreparing`, `BattleStarted`, `BattleEnded`, `BattleCancelled`, `BlockadeStarted`, `BlockadeEnded`, `OffscreenBattleStarted`, `OffscreenBattleEnded`, `OffscreenForceKilled`, `DesignBuilding` (cancellable), `DesignBuilt`, `PlayerBuilding` (cancellable), `PlayerBuilt`, `VictoryAssessing` (result settable) |
 | `Events.Ai` | `TargetSpotted`, `TargetLost`, `PrimaryTargetChanged`, `MovementChanged`, `FiringChanged`, `RoutineChanged` |
 | `Events.Detection` | `ContactMade`, `IncomingProjectile` |
+| `Events.Hacking` | `Latching` (cancellable), `Latched`, `Progressed` (once a second), `Broken`, `Capturing` (cancellable, editable), `Captured` |
+| `Events.Walkers` | `FootPlanted` |
 | `Events.Lua` | `ScriptError`, `Logged` |
 | `Events.Input` | `KeyPressed`, `KeyReleased` (mod keybinds) |
 | `Events.Ui` | `WindowOpening` (cancellable), `WindowOpened`, `WindowClosed`, `BlockInteracting` (cancellable), `BlockInteracted` |
 | `Events.Ticks` | `Frame`, `PhysicsStep`, `EveryQuarterSecond`, `EveryHalfSecond`, `EverySecond`, `EveryTwoSeconds`, `EveryFourSeconds`, `EveryFiveSeconds`, `EveryMinute` |
 | `Events.BuildMode` | `Entered`, `Exited` |
-
-More areas (breadboard components, networking) follow the catalog in the design notes.
 
 #### Mod save data
 
@@ -466,7 +534,9 @@ Events.Session.Loaded.Subscribe("MyMod", e => state = Parse(e.Read("MyMod")));
 ```
 
 It is written to `FtdModApi.moddata.json` in the save's folder when the game saves, read back before that save's world
-loads (so `ModSaveData.Get` works while its craft spawn), and cleared when the game changes mode. The game's own
+loads (so `ModSaveData.Get` works while its craft spawn), and cleared when the game changes mode. When a save fails, the slot
+keeps its old save and its old mod data, and `SaveFailed` is raised instead of `Saved`. The previous version of the file is kept
+beside it as `FtdModApi.moddata.json_backup`. The game's own
 `GamePlugin.OnSave` is never called by FtD, so this is the way to store per-save data.
 
 ### Breadboard components
@@ -533,7 +603,8 @@ CraftModules.Get<Veterancy>(craft)?.AddKill();
 - **Saved:** with the craft whenever the game saves it: blueprint files, campaign saves, craft pulled out of play. Prefabs (block selections) don't carry it.
 - **Belongs to the saved design:** every craft spawned from a saved blueprint file starts with the values saved in it (copies, and other players who download it, too). Retrofitting to another design takes that design's values. Each craft then keeps its own values from there (campaign saves, out of play and back).
 - **Timing:** `OnSpawned` runs once the spawn is complete (blocks, force, name, position). `OnRemoved` runs while the craft is still intact; it is not called when the game quits.
-- **Kept without the mod:** a craft saved while your mod is missing keeps your values, and your module's data comes back when the mod is installed again. Keep the mod id, keys and module ids the same between versions.
+- **Moved designs:** when the player moves a vehicle's origin or rotates a design in the loader, every block gets new coordinates. If your data holds block positions, convert them in `OnSpawned` with the module's `FrameChange` (null when nothing moved).
+- **Kept without the mod:** a craft saved while your mod is missing keeps your values (as long as FtdModApi itself is installed: the plain game drops them when it saves the craft), and your module's data comes back when the mod is installed again. Keep the mod id, keys and module ids the same between versions.
 - **Multiplayer:** every machine loads the data the craft spawned with, and each machine has its own module. Later changes are not synced; send them with ModNet when clients need them.
 - **Threads:** `CraftData` works from any thread. `OnSave` can run off the main thread, so only read your own fields there. `OnSpawned`, `OnUpdate` and `OnRemoved` run on the main thread.
 - **Errors:** a module that throws is logged once. A failing `OnSave` keeps the previous save, and `OnUpdate` stops for that craft after 5 failures.
@@ -581,6 +652,13 @@ ones. For each it checks that:
 - every parameter our hook relies on still has the same name and type (`__instance`, `__result`, `__state`, `___field`
   and named parameters, by Harmony's rules);
 - each transpiler still finds the code it rewrites, and the patch's own check passes.
+
+It also looks for two things a working patch can hide:
+
+- **Missing game members:** types, methods and fields the API's own code uses that the game no longer has.
+- **Coverage gaps:** new game code that reads a value the API redirects everywhere else (read-only tunables, shell and missile part types).
+
+For your own mod, `.\RunPatchChecker.ps1 --mod "<path>\MyMod.dll"` lists the game and API members it uses that no longer exist.
 
 It prints a summary and the problems, writes the full report to `FtdModApi_patchcheck.txt`, and exits with 0 when every
 required patch fits (1 when a feature is broken, 2 when it couldn't run). It builds with the .NET SDK you already use and
@@ -644,6 +722,8 @@ message is only built when needed, and `VerboseOnce(key, ...)` for things that h
 
 - `Block` modifiers and `BlockDamaged` handlers can run on the game's worker threads. Don't touch Unity
   objects there, and don't keep the context object (it is reused to avoid garbage).
+- Since 4.4.4 shells in flight are spread over the processor cores, so the same modifier, handler or APS payload can run on several
+  threads **at the same time**. Use `Interlocked` or a lock for anything shared.
 - Block damage and explosions are decided by the server. Projectile launch modifiers run on every machine.
   In multiplayer, every player needs the same mods and settings.
 
@@ -671,7 +751,7 @@ CRAM shell types). The last step is a test mod that exercises the API and report
      Bulldozers mod publishing `Bulldozers.BaseDamage` and `Bulldozers.DesignSpeedModifier`. Other mods,
      JSON files and players can then change them like the game's own tunables, and they show in the
      reports and the "Modded values" screen;
-   - **read-only constants** (v0.10): Explosion, Detection, SharedWeapon and FuelRefinery (57 values) are tunable;
+   - **read-only constants** (v0.10): Explosion, Detection, SharedWeapon and FuelRefinery (57 values, 69 since v0.29) are tunable;
      Game/Fuel (resource conversions, read in ~50 classes) can follow the same way if needed.
 2. **Content registry core** (v0.3: stable ids, hide/replace blocks, prefabs and shell parts). Still to do:
    stopping hidden blocks being pasted in from prefabs (done, v0.27: `Content.PreventPaste`). Missile parts and CRAM
@@ -684,13 +764,15 @@ CRAM shell types). The last step is a test mod that exercises the API and report
    own verified patch. Blueprints that use more than 500 mm are clamped back to 500 mm when loaded
    without the mod.
 6. **In-game settings menu** (v0.13): every game and mod value with Default / Current / Player Value columns. A Player Value
-   overrides everything and is saved to `Documents/From The Depths/FtdModApi.player.json`. v0.14: plain-language
-   descriptions for all 454 game values in the tooltips, and the APS gauge cap as a menu value.
+   overrides everything and is saved to `FtdModApi.player.json` in the game's player folder. v0.14: plain-language
+   descriptions for all game values in the tooltips, and the APS gauge cap as a menu value.
 6b. **Event system** (v0.15): framework (pre/post events, priorities, sides, lazy patching) plus craft, block, tick and
    build-mode events; v0.16-v0.19 add weapons, projectiles, session and player (with mod save data), resources and campaign; v0.20 AI and detection; v0.21 mod keybinds and Lua (events and mod functions); v0.22 UI windows; v0.23 mod breadboard components; v0.24 ModNet (mod multiplayer messages); v0.25 craft data and craft modules.
 6c. **Before release (to do):**
    - **Offline patch checker** (v0.26, `RunPatchChecker.cmd`): see "Checking a new game version".
    - **API test mod** (done, `TestMod/FtdModApiTest`): see "Testing the API in game".
+6d. **Game 4.4.4** (v0.29): ported, with hacking, stopping power, pierce shed, smoke, signatures, supply lines, player builds, victory rules,
+   walker steps and the Problems tab. Later candidates: missile jamming and decoys, ring shield strength, custom walker gaits.
 7. **Steam Workshop release**: publish only the API. Example mods stay out of the upload (and never
    deploy by default), so installing the API alone never changes gameplay.
 
