@@ -4,7 +4,8 @@ FtdModApi is a stable modding API for **From The Depths 4.4.4** (Unity 6.3, Mono
 FtD plugin built on Harmony. Other mods depend on it instead of writing their own Harmony patches. When a game update
 breaks a patch, only that one feature turns off, and the API reports which.
 
-The API is documented in `README.md`. The history, game research and per-version status are in `docs/` (see below).
+The API is documented in `docs/`, which `RunWikiExport.ps1` exports to the GitHub wiki (edit `docs/`, not the wiki). `README.md` is a short intro.
+The history, game research and per-version status are in `docs/` too (see below).
 
 PC-specific notes (local paths, how the user tests) go in `CLAUDE.local.md`, which is git-ignored. This file is public.
 
@@ -31,7 +32,7 @@ dotnet build -c Release                                               # API only
 
 - **Offline tests** (`Tools/ApiTests`, net8.0, not in the sln): write `FtdModApi_tests.txt` (git-ignored). Exit codes as the patch checker.
   - Run them after every change. They guard saved ids and formats (blueprint safety), pipelines, events, tunables, ModNet bytes,
-    walker tracking, versions in all places, README feature ids, a catalog entry for the current version, and patch spec sanity.
+    walker tracking, versions in all places, the feature ids in `docs/features/feature-list.md`, a catalog entry for the current version, and patch spec sanity.
   - A test is a static method with `[Test("...")]` in a class with `[TestGroup(order, "...")]`; it returns a short note or throws
     via `Check.*`. The API's internals are visible to it (`InternalsVisibleTo FtdModApi.Tests`). Keep game logic out of reach of
     it in small pure classes (like `FootTracker`) so it can be tested here.
@@ -93,7 +94,7 @@ dotnet build -c Release                                               # API only
   `FtdModApi/ModFiles/plugin.json`.
   - Bump the example's `FtdApi.Require` only when it uses new API.
   - The current API version is **0.30.1**.
-- **Docs:** after each step, update `README.md` (feature section + table) and append a short dated entry to `docs/catalog.md`.
+- **Docs:** after each step, update the feature's page in `docs/features/` and the table in `docs/features/feature-list.md` and append a short dated entry to `docs/catalog.md`.
 - **Never commit** game DLLs or decompiled game source.
 
 ## Game facts that cost time to find

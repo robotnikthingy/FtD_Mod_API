@@ -9,7 +9,7 @@ namespace FtdModApiDocs
 {
     /// <summary>
     /// Writes docs/ as GitHub wiki pages: flat page names, wiki links, a sidebar and a footer.
-    /// Fails when a link has no target. Never deletes a page; it lists the ones it didn't write.
+    /// Fails when a link has no target, or a page has something that belongs in the development notes. Never deletes a page; it lists the ones it didn't write.
     /// </summary>
     internal sealed class WikiExport
     {
@@ -17,6 +17,9 @@ namespace FtdModApiDocs
 
         // Files in docs/ that stay out of the wiki: development notes.
         private static readonly string[] Skipped = { "catalog.md", "design.md", "roadmap.md" };
+
+        // Must not reach the wiki: the project's private workspace, one person's test setup, folders of a real user, email addresses.
+        private static readonly Regex Private = new Regex(@"claude\.ai|claude/ftd-|Mods_Example|test setup:|[a-z]:[\\/]Users[\\/]\w|[\w.+-]+@[\w-]+\.\w+", RegexOptions.IgnoreCase);
 
         // Sidebar order. (file in docs/, wiki page, sidebar text). The docs/api pages are added after these.
         private static readonly (string Group, (string File, string Page, string Text)[] Pages)[] Groups =
@@ -88,6 +91,9 @@ namespace FtdModApiDocs
             files["_Sidebar.md"] = Sidebar(api.Select(a => pages[a.File]));
             files["_Footer.md"] = $"These pages are written from the [docs folder]({Repo}/tree/{_branch}/docs). Changes made here are overwritten; [open an issue]({Repo}/issues) instead.\n";
 
+            foreach (var (name, text) in files)
+                foreach (Match m in Private.Matches(text)) _problems.Add($"{name}: \"{m.Value}\" must not be in the wiki");
+
             if (_problems.Count > 0)
             {
                 foreach (var p in _problems) Console.Error.WriteLine(p);
@@ -157,6 +163,7 @@ namespace FtdModApiDocs
                 return (path == "" ? "" : page.Page) + (anchor == "" ? "" : "#" + anchor);
             }
             var relative = Path.GetRelativePath(_src, full).Replace('\\', '/');
+            if (relative.StartsWith("docs/") && Skipped.Contains(relative.Substring(5))) _problems.Add($"docs/{from.File}: {target} is a development note, which the wiki doesn't link to");
             if (relative.StartsWith("..") || !File.Exists(full) && !Directory.Exists(full)) _problems.Add($"docs/{from.File}: {target} doesn't exist");
             return $"{Repo}/{(Directory.Exists(full) ? "tree" : "blob")}/{_branch}/{relative}" + (anchor == "" ? "" : "#" + anchor);
         }
