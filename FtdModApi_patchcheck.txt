@@ -1,5 +1,5 @@
-FtdModApi 0.29.1 patch check against From The Depths 4.4.4 (offline)
-216 patches: 216 OK, 0 broken, 0 warnings, 0 not checkable here.
+FtdModApi 0.30.1 patch check against From The Depths 4.4.4 (offline)
+226 patches: 226 OK, 0 broken, 0 warnings, 0 not checkable here.
 Result: every required patch fits this game build.
 
 [OK] Aps.GaugeCap
@@ -652,12 +652,20 @@ Result: every required patch fits this game build.
 [OK] Events.Walkers
   OK      ClampyFoot.Clamp: Walkers.FootPlanted  (event)
            -> ClampyFoot.Clamp()
+  OK      ClampyFoot.Unclamp: Walkers.FootLifted  (event)
+           -> ClampyFoot.Unclamp()
+  OK      ClampyFeetProcessing.Perform: Walkers.LostBalance/RegainedBalance  (event)
+           -> ClampyFeetProcessing.Perform(ITimeStep)
 [OK] Events.Weapons
   OK      ConstructableWeapon.Fire: Weapons.Firing/Fired  (event)
            -> ConstructableWeapon.Fire(FiredMunitionReturn)
 [OK] Hacking.Rules
   OK      HackingCaptureManager.SumOverMainframes: hacking strength  (startup: Hacking rules)
            -> HackingCaptureManager.SumOverMainframes(IMainConstructBlock, Boolean)
+  OK      HackingCaptureManager.AdvanceLinks: which hack the limits are for  (startup: Hacking rules, optional)
+           -> HackingCaptureManager.AdvanceLinks(Single)
+  OK      HackingCaptureCalcs.WhyHeld: hacking limits  (startup: Hacking rules, optional)
+           -> HackingCaptureCalcs.WhyHeld(Single, Single)
   OK      HackingCaptureCalcs.CaptureTimeSeconds: capture time  (startup: Hacking rules)
            -> HackingCaptureCalcs.CaptureTimeSeconds(Single, Single, Single)
 [OK] Lifecycle.MainMenu
@@ -670,6 +678,16 @@ Result: every required patch fits this game build.
            -> LuaMaster.CreateSandbox()
   OK      LuaBox.SetLuaCode: mark the box running its code (for mod Lua functions)  (Lua, optional)
            -> LuaBox.SetLuaCode()
+[OK] Missiles.Decoys
+  OK      Missile.Initiate: decoy pull  (startup: Missile countermeasures)
+           -> Missile.Initiate(MissileBlueprint, Vector3)
+[OK] Missiles.Jamming
+  OK      MissileBlueprint.AddInterferenceToWirelessLinks: missile jamming  (startup: Missile countermeasures)
+           -> MissileBlueprint.AddInterferenceToWirelessLinks(Single)
+  OK      CiwsJammerBlock.JamMissilesInBeam: which jammer  (startup: Missile countermeasures, optional)
+           -> CiwsJammerBlock.JamMissilesInBeam()
+  OK      AISensorScrambler.InterfereWithMissiles: which scrambler  (startup: Missile countermeasures, optional)
+           -> AISensorScrambler.InterfereWithMissiles(ITimeStep)
 [OK] Settings.Menu
   OK      MainMenuAbstractTab.Done: Mod settings button on the main menu  (startup: Settings menu, optional)
            -> MainMenuAbstractTab.Done(Boolean)
@@ -764,3 +782,8 @@ Result: every required patch fits this game build.
            -> FuelRefineryNode.MaxEfficiencyFor(Int32, Int32)
            -> FuelRefineryNode.AfterSendingOutFeelers()
            -> FuelRefineryStill.GasExplosionDamage()
+[OK] Walkers.SupportPower
+  OK      Spinners.SupportPowerNow: walker support power  (startup: Walkers)
+           -> Spinners.get_SupportPowerNow()
+  OK      Spinners.SupportPowerWhileWalking: walker support power (tooltip)  (startup: Walkers, optional)
+           -> Spinners.get_SupportPowerWhileWalking()

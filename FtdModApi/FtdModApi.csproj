@@ -3,7 +3,7 @@
   <PropertyGroup>
     <AssemblyName>FtdModApi</AssemblyName>
     <RootNamespace>FtdModApi</RootNamespace>
-    <Version>0.29.1</Version>
+    <Version>0.30.1</Version>
     <Description>Stable modding API for From The Depths, built on Harmony.</Description>
     <FtdModDir>$(FtdModsDir)\FtdModApi</FtdModDir>
   </PropertyGroup>
@@ -14,6 +14,11 @@
       <HintPath>$(FtdHarmonyDll)</HintPath>
       <Private>true</Private>
     </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The offline tests (Tools\ApiTests) check internal rules too, such as the walker foot tracking. -->
+    <InternalsVisibleTo Include="FtdModApi.Tests" />
   </ItemGroup>
 
   <ItemGroup>

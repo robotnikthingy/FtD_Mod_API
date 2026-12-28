@@ -3,13 +3,17 @@
   <PropertyGroup>
     <AssemblyName>FtdModApiTest</AssemblyName>
     <RootNamespace>FtdModApiTest</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.3.0</Version>
     <FtdModDir>$(FtdModsDir)\FtdModApiTest</FtdModDir>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- The API is referenced, not shipped: FtD loads it from its own mod folder. -->
     <ProjectReference Include="..\..\FtdModApi\FtdModApi.csproj" Private="false" />
+    <!-- Only for the scenarios' guard on Lua script saving. Not shipped: the API's copy is the one the game loads. -->
+    <Reference Include="0Harmony"><HintPath>$(FtdHarmonyDll)</HintPath><Private>false</Private></Reference>
+    <!-- The scenarios switch autosave off on their test craft (AutosaveOptIn). -->
+    <Reference Include="PlayerProfiles"><HintPath>$(FtdManaged)\PlayerProfiles.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 
   <!-- Only copied into the game when asked: dotnet build -c Release -p:DeployTestMod=true -->

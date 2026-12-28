@@ -184,14 +184,20 @@ namespace FtdModApi
             {
                 if (!TryState(__instance, out var state)) return;
                 CraftModules.CollectSaves(state);
-                var dict = info.JsonDictionary;
-                foreach (var key in dict.Keys.Where(k => k.StartsWith(Prefix, StringComparison.Ordinal)).ToList()) dict.Remove(key);
-                foreach (var kv in state.Snapshot()) dict[kv.Key] = kv.Value;
+                WriteInto(info.JsonDictionary, state);
             }
             catch (Exception e)
             {
                 FtdApi.Log.ErrorOnce("craftdata-save", "Could not save mod data with a craft.", e);
             }
+        }
+
+        // The API's keys in the saved dictionary become exactly the craft's values (those of missing mods included); the
+        // game's own keys are left alone. Offline-tested.
+        internal static void WriteInto(Dictionary<string, string> dict, CraftState state)
+        {
+            foreach (var key in dict.Keys.Where(k => k.StartsWith(Prefix, StringComparison.Ordinal)).ToList()) dict.Remove(key);
+            foreach (var kv in state.Snapshot()) dict[kv.Key] = kv.Value;
         }
 
         private static void Destroy_Prefix(MainConstruct __instance)

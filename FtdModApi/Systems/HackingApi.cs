@@ -31,6 +31,20 @@ namespace FtdModApi
         public static ModifierPipeline<HackTimeContext> CaptureTime { get; } =
             new ModifierPipeline<HackTimeContext>(Features.HackingRules + ".CaptureTime");
 
+        /// <summary>
+        /// When a hack is held up and makes no progress. The game holds it while the target is above 80% health
+        /// (<see cref="HackLimitsContext.MaxHealth"/> 0.8) or the two craft are closer than 50 m (<see cref="HackLimitsContext.MinRange"/>).
+        /// Asked twice a second for each hack. Main thread. Host. The game's texts (cable tooltip, launcher info) still say 80% and
+        /// 50 m; <see cref="Events.Hacking.Progressed"/> reports what was decided.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// HackingApi.Limits.Add("MyMod", ctx => { if (IsBoss(ctx.Target)) ctx.MaxHealth = 0.25f; }); // a boss must be beaten down first
+        /// </code>
+        /// </example>
+        public static ModifierPipeline<HackLimitsContext> Limits { get; } =
+            new ModifierPipeline<HackLimitsContext>(Features.HackingRules + ".Limits");
+
         /// <summary>True while the craft is being hacked. Works on every machine.</summary>
         public static bool IsBeingHacked(MainConstruct craft)
         {
@@ -59,6 +73,24 @@ namespace FtdModApi
             };
             yield return new PatchSpec
             {
+                // Once a second on the host: sums both sides, then asks WhyHeld (directly and through AdvanceProgress).
+                Id = "HackingCaptureManager.AdvanceLinks: which hack the limits are for",
+                FeatureId = Features.HackingRules,
+                Required = false, // without it the limits still work, with no craft to look at
+                Target = () => EventHelpers.Declared(typeof(HackingCaptureManager), "AdvanceLinks"),
+                Prefix = PatchSpec.Hook(typeof(HackingApi), nameof(AdvanceLinks_Prefix)),
+                Finalizer = PatchSpec.Hook(typeof(HackingApi), nameof(AdvanceLinks_Finalizer))
+            };
+            yield return new PatchSpec
+            {
+                Id = "HackingCaptureCalcs.WhyHeld: hacking limits",
+                FeatureId = Features.HackingRules,
+                Required = false,
+                Target = () => EventHelpers.Declared(typeof(HackingCaptureCalcs), nameof(HackingCaptureCalcs.WhyHeld)),
+                Postfix = PatchSpec.Hook(typeof(HackingApi), nameof(WhyHeld_Postfix))
+            };
+            yield return new PatchSpec
+            {
                 Id = "HackingCaptureCalcs.CaptureTimeSeconds: capture time",
                 FeatureId = Features.HackingRules,
                 Target = () => EventHelpers.Declared(typeof(HackingCaptureCalcs), nameof(HackingCaptureCalcs.CaptureTimeSeconds)),
@@ -66,12 +98,55 @@ namespace FtdModApi
             };
         }
 
+        // The hack being worked out right now (main thread only). The game sums the attacker, then the target, then asks WhyHeld.
+        private static bool _advancing;
+        private static IMainConstructBlock _attacker, _target;
+
+        private static void AdvanceLinks_Prefix()
+        {
+            _advancing = true;
+            _attacker = _target = null;
+        }
+
+        private static void AdvanceLinks_Finalizer()
+        {
+            _advancing = false;
+            _attacker = _target = null;
+        }
+
         private static void SumOverMainframes_Postfix(IMainConstructBlock construct, bool control, ref float __result)
         {
+            if (_advancing)
+            {
+                if (control)
+                {
+                    _attacker = construct;
+                    _target = null;
+                }
+                else
+                {
+                    _target = construct;
+                }
+            }
             if (Strength.IsEmpty || construct == null) return;
             var ctx = new HackStrengthContext(construct as MainConstruct, control, __result);
             Strength.Run(ctx);
             if (!float.IsNaN(ctx.Strength) && !float.IsInfinity(ctx.Strength)) __result = Math.Max(0f, ctx.Strength);
+        }
+
+        private static void WhyHeld_Postfix(float healthFraction, float rangeMetres, ref HackHold __result)
+        {
+            if (Limits.IsEmpty) return;
+            // The same clean-up of bad numbers as the game.
+            float health = float.IsNaN(healthFraction) || float.IsInfinity(healthFraction) ? 1f : healthFraction;
+            float range = float.IsNaN(rangeMetres) || float.IsInfinity(rangeMetres) ? 0f : rangeMetres;
+            bool known = _advancing && _attacker != null && _target != null;
+            var ctx = new HackLimitsContext(known ? _attacker as MainConstruct : null, known ? _target as MainConstruct : null, health, range);
+            Limits.Run(ctx);
+            if (ctx.MaxHealth == HackLimitsContext.GameMaxHealth && ctx.MinRange == HackLimitsContext.GameMinRange) return;
+            float maxHealth = float.IsNaN(ctx.MaxHealth) ? HackLimitsContext.GameMaxHealth : ctx.MaxHealth;
+            float minRange = float.IsNaN(ctx.MinRange) ? HackLimitsContext.GameMinRange : ctx.MinRange;
+            __result = health > maxHealth ? HackHold.TargetTooHealthy : range < minRange ? HackHold.TooClose : HackHold.None;
         }
 
         private static void CaptureTimeSeconds_Postfix(float effectiveAttack, float effectiveDefence, float healthFraction, ref float __result)
@@ -104,6 +179,39 @@ namespace FtdModApi
         public float Strength { get; set; }
 
         public float OriginalStrength { get; }
+    }
+
+    /// <summary>When a hack is held up. Change <see cref="MaxHealth"/> and <see cref="MinRange"/>.</summary>
+    public sealed class HackLimitsContext
+    {
+        internal const float GameMaxHealth = HackingCaptureCalcs.MaxHealthToHack;
+        internal const float GameMinRange = HackingCaptureCalcs.MinRangeMetres;
+
+        internal HackLimitsContext(MainConstruct attacker, MainConstruct target, float health, float range)
+        {
+            Attacker = attacker;
+            Target = target;
+            TargetHealth = health;
+            Range = range;
+        }
+
+        /// <summary>The craft doing the hacking. Game object. Null if the game asks outside a hack's update (it doesn't in 4.4.4).</summary>
+        public MainConstruct Attacker { get; }
+
+        /// <summary>The craft being hacked. Game object. Null if the game asks outside a hack's update (it doesn't in 4.4.4).</summary>
+        public MainConstruct Target { get; }
+
+        /// <summary>Fraction of the target's blocks alive (0 to 1).</summary>
+        public float TargetHealth { get; }
+
+        /// <summary>How long the cable is now, in metres.</summary>
+        public float Range { get; }
+
+        /// <summary>The hack is held while the target's health is above this (game: 0.8). 1 or more never holds it for health.</summary>
+        public float MaxHealth { get; set; } = GameMaxHealth;
+
+        /// <summary>The hack is held while the cable is shorter than this, in metres (game: 50). 0 never holds it for range.</summary>
+        public float MinRange { get; set; } = GameMinRange;
     }
 
     /// <summary>The length of a capture. Change <see cref="Seconds"/>.</summary>

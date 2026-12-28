@@ -35,6 +35,7 @@ src/
   Examples/ExampleDataOnlyMod a balance mod with no code: one JSON file (copy the folder into Mods to try it)
   TestMod/FtdModApiTest      the API test mod: checks every feature and writes a pass/fail report
   Tools/PatchChecker         offline patch checker (RunPatchChecker.ps1 / .cmd)
+  Tools/ApiTests             offline tests: the API's rules, without the game (RunTests.ps1 / .cmd)
 ```
 
 ## Building
@@ -98,7 +99,7 @@ the load order of mods never changes the result.
 A modifier that throws is logged. After 5 failures it is switched off for the session, and the
 rest keep running.
 
-## Features (v0.29)
+## Features (v0.30)
 
 | Feature id | API | Game hook (4.4.4) | Notes |
 |---|---|---|---|
@@ -148,19 +149,22 @@ rest keep running.
 | `Events.Campaign` | `Events.Campaign.FleetCreated` / `FleetRemoved`, `FleetOrdered` / `FleetWaypointReached`, `TerritoryChanging` / `TerritoryChanged`, `FactionEliminated`, `RelationsChanged`, `BattlePreparing` / `BattleStarted` / `BattleEnded` / `BattleCancelled`, `BlockadeStarted` / `BlockadeEnded`, `OffscreenBattleStarted` / `OffscreenBattleEnded` / `OffscreenForceKilled`, `DesignBuilding` / `DesignBuilt`, `PlayerBuilding` / `PlayerBuilt`, `VictoryAssessing` | `FleetManager.AddFleetToList` / `RemoveFleet`, `CampaignSync.(_)ChangeBoardOwner`, `AreaNeutralizer`, `FactionRelations`, `BattleOrchestratorSync` + `EndBattleInfo.PerformTheBattleEnd`, `BlockadeManager.RunBlockadeChecks`, `OffscreenFactionBattleCoordinator`, `BattleStarterCore.OnKilled`, `HandleBuilding.ExecuteBuildOrder` + `AiUnitSpawner.SpawnExactThing`, `ForceManager.BuildDeadBlueprintBesideForce`, `InstanceVictoryConditions.AssessConditions` | TerritoryChanging can give the square to another faction or cancel; DesignBuilding can stop an AI build, PlayerBuilding a player's from the map; VictoryAssessing takes victory rules of your own. |
 | `Events.Ai` | `Events.Ai.TargetSpotted` / `TargetLost` / `PrimaryTargetChanged`, `MovementChanged` / `FiringChanged` / `RoutineChanged` | `AITargetManager.TargetDetected` / `Update` (detection thread), each mainframe's settings compared once a frame (`AiNode.OnUpdate`) | Raised once per AI mainframe. Mode changes skip blueprint loading. |
 | `Events.Detection` | `Events.Detection.ContactMade`, `IncomingProjectile` | `DetectionParametersAndMaths.ProvideADetectionOnThisConstruct`, `MissileWarningManager.MissileDetected` | ContactMade needs an AI mainframe; IncomingProjectile works without one. IncomingProjectile reports a projectile once per craft (again after 5 s out of sight). |
-| Mod keybinds | `KeyBinds.Register(modId, id, name, new KeyCombo(KeyCode.K, KeyModifiers.Ctrl))`, `bind.OnPressed(...)`, `Events.Input.KeyPressed` / `KeyReleased` | none (polled on the game's frame update) | Players rebind them in the settings window's Keybinds tab; saved to `FtdModApi.keybinds.json`. Not fired while typing in a text box. |
-| Lua | `LuaFunctions.Register(modId, name, call => ...)` (Lua: `Mods.<ModId>.<Name>(...)`), `Events.Lua.ScriptError` / `Logged` | `LuaMaster.CreateSandbox`, `LuaBox.RunLuaUpdate` / `SetLuaCode`, `LuaBinding.Log` / `LogToHud` | Lua runs on the host only. An exception in a mod function stops that Lua box with the message, like a Lua error. |
+| `Input.Keybinds` | `KeyBinds.Register(modId, id, name, new KeyCombo(KeyCode.K, KeyModifiers.Ctrl))`, `bind.OnPressed(...)`, `Events.Input.KeyPressed` / `KeyReleased` | none (polled on the game's frame update) | Players rebind them in the settings window's Keybinds tab; saved to `FtdModApi.keybinds.json`. Not fired while typing in a text box. |
+| `Lua.Functions`, `Events.Lua` | `LuaFunctions.Register(modId, name, call => ...)` (Lua: `Mods.<ModId>.<Name>(...)`), `Events.Lua.ScriptError` / `Logged` | `LuaMaster.CreateSandbox`, `LuaBox.RunLuaUpdate` / `SetLuaCode`, `LuaBinding.Log` / `LogToHud` | Lua runs on the host only. An exception in a mod function stops that Lua box with the message, like a Lua error. |
 | `Events.Hacking` | `Events.Hacking.Latching` / `Latched`, `Progressed`, `Broken`, `Capturing` / `Captured` | `HackingCaptureManager.NewLink` / `DropBrokenLinks` / `Capture` | Hacking cables. Latching and Capturing are cancellable; Capturing can change the materials the craft keeps. |
-| `Events.Walkers` | `Events.Walkers.FootPlanted` | postfix on `ClampyFoot.Clamp` | A clampy foot took hold (a walker's step). |
-| `Hacking.Rules` | `HackingApi.Strength`, `CaptureTime`, `IsBeingHacked`, `ProgressOf` | postfixes on `HackingCaptureManager.SumOverMainframes`, `HackingCaptureCalcs.CaptureTimeSeconds` | The game's hacking numbers are fixed in its code, so this is the way to balance it. |
+| `Events.Walkers` | `Events.Walkers.FootPlanted` / `FootLifted`, `LostBalance` / `RegainedBalance` | `ClampyFoot.Clamp` / `Unclamp`, postfix on `ClampyFeetProcessing.Perform` | Feet taking hold and letting go (always in turn), and a walker falling over and standing again. |
+| `Walkers.SupportPower` | `WalkerApi.SupportPower` | postfixes on `Spinners.SupportPowerNow` / `SupportPowerWhileWalking` | The power legs draw to hold a walker up (the game's is half its mass). |
+| `Hacking.Rules` | `HackingApi.Strength`, `CaptureTime`, `Limits`, `IsBeingHacked`, `ProgressOf` | postfixes on `HackingCaptureManager.SumOverMainframes`, `HackingCaptureCalcs.CaptureTimeSeconds` / `WhyHeld` | The game's hacking numbers are fixed in its code, so this is the way to balance it. |
 | `Smoke.Obscuration` | `SmokeApi.Obscuration`, `SmokeApi.LayCloud` | postfix on `LaserDamageHelper.TotalSmokeBetweenPoints` | What smoke does to lasers, LAMS, cameras and laser trackers; LayCloud makes a cloud from code. |
 | `Detection.Signatures` | `DetectionApi.SignatureRange` | postfixes on the eight `MainConstruct.Assess...Range` methods | How far away each craft can be noticed, by kind: noise, sonar, radar, heat, sight, wireless. |
 | `Campaign.SupplyLines` | `CampaignApi.SupplyLine` | postfix on `SupplyLineRule.Update` | The share each resource zone delivers, also when the game's option is off. |
 | `Build.Problems` | `BuildProblems.AddCheck` | none: the game takes extra checks | A mod's own warnings and errors in the Problems tab. |
+| `Missiles.Jamming` | `MissileApi.Jamming` | prefix on `MissileBlueprint.AddInterferenceToWirelessLinks` | Interference from Directional ECM Jammers and Sensor scramblers on each missile's guidance link, with the jamming block. |
+| `Missiles.Decoys` | `MissileApi.DecoyPull` | postfix on `Missile.Initiate` | How strongly decoys and flares pull each missile, set when it is launched. |
 | `Events.Ui` | `Events.Ui.WindowOpening` / `WindowOpened` / `WindowClosed`, `BlockInteracting` / `BlockInteracted` | `GuiDisplayBase.ActivateUi`, `GuiStore.AddRequest` / `Pop*`, `cInteract.PerformSecondary` | Window events carry the window's class name and what it shows (`Focus`, e.g. the block). Opening and interacting can be cancelled. |
-| Breadboard components | `BreadboardComponents.Register<T>(modId, id, name, description, kinds)` with `T : ModBreadboardComponent` | `Board.MakeSystem` (prefix), `Board.OnPackageAddedToSystem`, `Board.Load`, the component editor titles | Vehicle, AI and missile breadboards. Components of a mod that isn't installed are kept (shown as missing) with their settings and links. |
-| ModNet | `ModNet.Channel(modId, name)`, `channel.OnReceive(m => ...)`, `SendToHost` / `SendToClients` / `SendTo` / `SendToClientsExcept`, `ModNet.Peers`, `PeerJoined` / `PeerLeft` | none: the game's own network messages (identity 873) | Only machines running the API take part; a handshake says which channels each side has. In single player `SendToHost` arrives on this machine through the game's message code; `ModNetLoopback` delivers host-to-client messages locally too. |
-| Craft data and modules | `CraftData.Get/Set(craft, modId, key, ...)`, `GetJson/SetJson`; `CraftModules.Register<T>(modId, id)` with `T : CraftModule` (`OnSpawned(saved)`, `OnSave()`, `OnUpdate()`, `OnRemoved()`) | `MainConstruct.InitialiseStage2`, `MainConstruct.Save`, `MainConstruct.DestroyCompletely` | Saved in the blueprint's own data dictionary, so it travels with blueprint files, campaign saves and craft going out of play and back. Values of mods that aren't installed are kept. |
+| `Breadboard.Components` | `BreadboardComponents.Register<T>(modId, id, name, description, kinds)` with `T : ModBreadboardComponent` | `Board.MakeSystem` (prefix), `Board.OnPackageAddedToSystem`, `Board.Load`, the component editor titles | Vehicle, AI and missile breadboards. Components of a mod that isn't installed are kept (shown as missing) with their settings and links. |
+| `Net.ModNet` | `ModNet.Channel(modId, name)`, `channel.OnReceive(m => ...)`, `SendToHost` / `SendToClients` / `SendTo` / `SendToClientsExcept`, `ModNet.Peers`, `PeerJoined` / `PeerLeft` | none: the game's own network messages (identity 873) | Only machines running the API take part; a handshake says which channels each side has. In single player `SendToHost` arrives on this machine through the game's message code; `ModNetLoopback` delivers host-to-client messages locally too. |
+| `Craft.Data` | `CraftData.Get/Set(craft, modId, key, ...)`, `GetJson/SetJson`; `CraftModules.Register<T>(modId, id)` with `T : CraftModule` (`OnSpawned(saved)`, `OnSave()`, `OnUpdate()`, `OnRemoved()`) | `MainConstruct.InitialiseStage2`, `MainConstruct.Save`, `MainConstruct.DestroyCompletely` | Saved in the blueprint's own data dictionary, so it travels with blueprint files, campaign saves and craft going out of play and back. Values of mods that aren't installed are kept. |
 | `Lifecycle.MainMenu` | `Lifecycle.WhenMainMenuReady`, `Lifecycle.MainMenuEntered` | postfixes on `MainMenuChangeSequence.StartFromChange` (WhenMainMenuReady: every launch) and `OnWorldRevealed` (MainMenuEntered: the menu is on screen) | For code that needs UI styles loaded (the delayed-patching trick several mods copy). |
 
 ### Tunables
@@ -369,6 +373,16 @@ out when the game builds a shell design, so the ammo customiser shows the change
 // Hacking cables: harder to hack, and the captor gets more.
 HackingApi.Strength.Add("MyMod", ctx => { if (!ctx.IsAttack) ctx.Strength += 20f; });
 Events.Hacking.Capturing.Subscribe("MyMod", e => e.MaterialKept = 0.9f);           // or e.Cancel()
+HackingApi.Limits.Add("MyMod", ctx => { if (IsBoss(ctx.Target)) ctx.MaxHealth = 0.25f; }); // game: held above 80% health
+
+// Walkers: footsteps, falls, and cheaper legs.
+Events.Walkers.FootPlanted.Subscribe("MyMod", e => PlayThud(e.Position, e.Size));
+Events.Walkers.LostBalance.Subscribe("MyMod", e => log.Hud($"{e.Name} is falling over!"));
+WalkerApi.SupportPower.Add("MyMod", ctx => ctx.Power *= 0.5f);
+
+// Missiles: stronger directional jammers, and missiles that decoys fool less.
+MissileApi.Jamming.Add("MyMod", ctx => { if (ctx.IsDirectional) ctx.Strength *= 1.5f; });
+MissileApi.DecoyPull.Add("MyMod", ctx => ctx.Pull *= 0.5f);
 
 // Armour piercing: less damage spread around the hole for one kind of armour. (It can only be lowered.)
 DamageApi.PierceShed.Add("MyMod", ctx => { if (ctx.BlockName == "Heavy Armour") ctx.Shed *= 0.5f; });
@@ -397,7 +411,11 @@ BuildProblems.AddCheck("MyMod", p =>
 });
 ```
 
-- Smoke, signature, shed and stopping power modifiers run on worker threads, several at once: keep them fast and free of shared state.
+- Smoke, signature, shed, stopping power, walker power and jamming modifiers run on worker threads, several at once: keep them fast
+  and free of shared state. Walker power, jamming and decoy pull run on every machine: give the same answer everywhere.
+- With `HackingApi.Limits` changed, the game's own texts (cable tooltip, launcher info) still say 80% and 50 m.
+- `MissileApi.DecoyPull` is not asked for missiles with a Lua receiver: the game also scales their Lua aim error by it.
+- `FootPlanted` and `FootLifted` always take turns for a foot; a foot that lets go and grabs again at once counts as staying down.
 - A game ended by `EndGame` no longer counts for the leaderboard.
 - Don't add values to the game's own lists of gaits, cluster shapes, smoke patterns or victory conditions. The game saves those as
   bare numbers, so a design or campaign using one would break without your mod.
@@ -517,7 +535,7 @@ Events.Ticks.EverySecond.Subscribe("MyMod", e => UpdateHud());
 | `Events.Ai` | `TargetSpotted`, `TargetLost`, `PrimaryTargetChanged`, `MovementChanged`, `FiringChanged`, `RoutineChanged` |
 | `Events.Detection` | `ContactMade`, `IncomingProjectile` |
 | `Events.Hacking` | `Latching` (cancellable), `Latched`, `Progressed` (once a second), `Broken`, `Capturing` (cancellable, editable), `Captured` |
-| `Events.Walkers` | `FootPlanted` |
+| `Events.Walkers` | `FootPlanted`, `FootLifted`, `LostBalance`, `RegainedBalance` |
 | `Events.Lua` | `ScriptError`, `Logged` |
 | `Events.Input` | `KeyPressed`, `KeyReleased` (mod keybinds) |
 | `Events.Ui` | `WindowOpening` (cancellable), `WindowOpened`, `WindowClosed`, `BlockInteracting` (cancellable), `BlockInteracted` |
@@ -667,6 +685,38 @@ the way a patch expects, so test in game too. Patches it can't inspect outside t
 (for example, the Lua ones may be: the game's Lua library has a version quirk that only the game's own runtime accepts).
 It runs on .NET 8 or newer.
 
+### Offline tests (no game needed)
+
+The rules that don't need a running game are checked by a test program that loads the game's DLLs (like the patch
+checker) and takes about 2 seconds:
+
+```
+.\RunTests.ps1        (PowerShell, in the src folder)
+RunTests.cmd           (Command Prompt)
+```
+
+Add `--filter <text>` to run only matching tests, `--verbose` to see what the API logged, `--managed <folder>` for
+another install. It writes `FtdModApi_tests.txt` and exits with 0 when everything passed (1 when something failed, 2
+when it couldn't run, 3 when it didn't build). It checks:
+
+- **Blueprint safety:** the content ids, breadboard component ids, craft data keys, breadboard settings text and mod
+  save data file are exactly what existing blueprints and saves hold (the numbers are the ones the game logged). Values
+  of mods that aren't installed survive loading and saving again. A real content id collision is refused.
+- **Pipelines and events:** priority and mod-id order, a failing modifier switched off, four threads running a
+  pipeline while mods add and remove modifiers, cancelling and Monitor handlers, events from worker threads waiting
+  for the main thread.
+- **Tunables:** Add/Multiply/Set, limits, whole numbers and true/false values, changes made before a mod's system
+  registers, `FtdModApi.tunables.json` (and its mistakes), the game's 456 values and their descriptions, renamed values.
+- **ModNet and keybinds:** every value type, the exact bytes on the wire (so older and newer API versions understand
+  each other), damaged messages, key combos.
+- **Walker tracking:** when a foot counts as planted or lifted and when a walker counts as falling, including 20,000
+  random steps checking that planted and lifted always take turns.
+- **The repository:** the version is the same in all its places, the mods need this API or older, the plugin.json
+  files agree, the README lists every feature id, the catalog has an entry for this version, every patch has a unique
+  id and a known feature, and git tracks no game DLL or decompiled source.
+
+Run it after every change, and the patch checker after every change to a patch. Neither replaces a run in game.
+
 ### Testing the API in game (FtdModApiTest)
 
 The test mod checks every feature it can by itself and watches the rest while you play. It changes no gameplay:
@@ -699,6 +749,28 @@ What it covers:
   module's few bytes), **per-save data**, **ModNet** (a message to the host; in multiplayer the host answers),
   a **Lua function** (`Mods.FtdModApiTest.Ping("hi")`), a **breadboard component** ("[API test] Echo") and an
   **APS shell part with a payload** ("[API test] HE body", identical to the HE body).
+
+**Scenarios (test mod 1.3, Ctrl+Shift+R in the single-player designer).** Save your design first, then press the key.
+The test mod runs three scenarios on craft it spawns itself, checks that the API saw what happened, and removes the craft
+again (about 6 minutes; press the key again to stop):
+
+1. **Build tools with undo:** it spawns the game's one-block example design and places 40 metal blocks next to it. Then it
+   removes a block, erases two rows, replaces a block, refits the armour from metal to wood and pastes the game's
+   "IR missiles" prefab, undoing each one and counting the blocks after every step. It also checks that undoing an erase
+   doesn't count as a prefab paste. Then it runs a Lua box that calls `Mods.FtdModApiTest.Ping` followed by a script with
+   an error, adds the test breadboard component, and changes the craft's team.
+2. **A walker:** the game's "Nosey" walker is spawned on the most level land nearby and driven forward and round (the way
+   the game's own walker trial does it): feet planted and lifted, the leg power hook. Then the feet on one side are taken
+   away, so it falls over.
+3. **Missiles against a jammer:** "Zircon" (enemy, with a Directional ECM Jammer) and "Shuriken" (missiles) fight on open
+   sea at least 5 km from every craft already there: missile launches and `MissileApi.Jamming`.
+
+Each part gets its own line in the report. A part that depends on how the AI plays (the fight, the fall) shows as not
+seen rather than failed when it doesn't happen. Your craft are left alone: while a scenario runs, the AI on test craft and
+on every other craft ignore each other, and only the test craft, their drones and pieces that split off them are removed
+(with any missiles they fired). Nothing is saved: the test craft opt out of autosave, and a Lua box on a test craft
+doesn't save its script to the Lua folder. If the game leaves the designer, the run stops.
+Hacking, a fired test shell, campaign saves and multiplayer still need doing by hand.
 
 Remove the test mod for normal play: watching every event costs a little performance. Shells or breadboards that
 used its test parts keep working without it (the parts are dropped).
@@ -772,7 +844,8 @@ CRAM shell types). The last step is a test mod that exercises the API and report
    - **Offline patch checker** (v0.26, `RunPatchChecker.cmd`): see "Checking a new game version".
    - **API test mod** (done, `TestMod/FtdModApiTest`): see "Testing the API in game".
 6d. **Game 4.4.4** (v0.29): ported, with hacking, stopping power, pierce shed, smoke, signatures, supply lines, player builds, victory rules,
-   walker steps and the Problems tab. Later candidates: missile jamming and decoys, ring shield strength, custom walker gaits.
+   walker steps and the Problems tab; v0.30 walker feet, balance and leg power, hacking limits, missile jamming and decoys.
+   Later candidates: ring shield strength, CRAM cluster splitting, smoke cloud events. Custom walker gaits stay out (saved as a number).
 7. **Steam Workshop release**: publish only the API. Example mods stay out of the upload (and never
    deploy by default), so installing the API alone never changes gameplay.
 

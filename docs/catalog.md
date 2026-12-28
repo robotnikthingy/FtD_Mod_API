@@ -365,3 +365,95 @@ Each step ships with verbose logging and, later, checks in the API test mod.
 - **Documented limit:** on a host, a client's pasted prefab arrives without a PrefabCommand, so Blocks.Placing treats it like an undo and does not ask. PreventPaste covers prefabs.
 - **Not reached yet:** ammo customiser and modded payloads, hacking, walkers, breadboard and Lua parts, prefab paste, armour refit and replace undo, block interaction, campaign battles and building, ring shields' armour, Cram.ThumpDamageExtraMultiplier. Only the player can see whether the example's Lead Block line shows in the Problems tab (the check itself ran).
 - **In the log, not ours:** missing meshes and sounds in ShipDecorationsPack and MoreSimpleWeapons; "GUIStyle.onDraw is missing" (the game's own hover sound); a few physics steps over 40 ms while leaving a mode. Three "pushing more GUIClips" lines in Player.log are unexplained; the API makes no GUI clip calls itself.
+
+### v0.30.0 Walkers, hacking limits, missile countermeasures (written 2026-12-20, run in game the same day)
+- Patch checker: 226/226 OK (10 new patches). Test mod 1.2.0 (requires 0.30.0) watches the four new modifiers; the new events are found by reflection.
+- **Walkers.FootLifted** (prefix on ClampyFoot.Unclamp) next to FootPlanted, in one hook so both patches are always on together. Per-foot state: the two always take turns. A release that is followed by a new grip before the API's next main-thread update counts as staying down (ClampyFeetProcessing.ChangeClampedFeet can unclamp and re-clamp in one step on rough ground). A plant within 0.2 s of the last stays unreported, and so does the lift after it. Lifts of destroyed or removed feet, and of feet on a craft that went away, are not raised (StateChanged unclamps them).
+- **Walkers.LostBalance / RegainedBalance**: postfix on ClampyFeetProcessing.Perform (every craft, every physics step, worker thread) reading Leaning.CannotStand (set in HipBalance.Follow when more than a 15 degree lean would be needed; cleared when the weight is over the feet again). Raised after 0.3 s of game time in the new state. Craft without feet cost one table lookup.
+- **WalkerApi.SupportPower**: postfixes on Spinners.get_SupportPowerNow (what the leg asks the power system for: SupportPower(mass, 1) times the leg's share) and get_SupportPowerWhileWalking (tooltip). The modifier sees the whole craft's figure (half its mass). The gait driver window calls JointSpeed.SupportPower directly and still shows the game's number.
+- **HackingApi.Limits**: postfix on HackingCaptureCalcs.WhyHeld (MaxHealth 0.8, MinRange 50, both consts). The two craft come from the SumOverMainframes postfix (attacker, then target) inside a prefix/finalizer on HackingCaptureManager.AdvanceLinks; both new patches are optional. Game texts keep saying 80% and 50 m.
+- **MissileApi.Jamming**: prefix on MissileBlueprint.AddInterferenceToWirelessLinks (Directional ECM Jammer at 20/s per missile in the beam, Sensor scrambler at 20/s per enemy missile). Optional prefix/finalizer on CiwsJammerBlock.JamMissilesInBeam and AISensorScrambler.InterfereWithMissiles name the jamming block ([ThreadStatic]). Strength 0 skips the call and returns false (no jamming sparks).
+- **MissileApi.DecoyPull**: postfix on Missile.Initiate, which sets Missile.DecoySusceptibility from MissileDetection.RollDecoySusceptibility (Random.value, rolled on each machine). The seeker multiplies a decoy's signal by it.
+- Not done on purpose: custom gaits (GaitPattern is saved as a number), leg postures, the fall limit (a const inside new maths), spin block free speed (inlinable).
+- **Review (independent agent, against the 4.4.4 source) found three things, all fixed:** DecoySusceptibility also scales a Lua receiver's aim error (FtdLua/LuaBinding.cs SetLuaControlledMissileAimPoint), so a "no decoys" modifier would have made Lua missiles perfectly accurate and unjammable: DecoyPull now skips missiles with a Lua receiver. WalkerApi wrote back power / share * share even when unchanged (1 ULP drift): now only when a modifier changed it. Foot and balance state were only followed while someone listened, so a handler added later could start from a stale state (and a half-installed hook could leave Clamp running alone): now followed whenever the hook is installed. Everything else (thread use, parameter names, inlining sizes, no change without modifiers, nothing saved) checked out.
+- **Second run on 4.4.4 (2026-12-20, v0.30.0, test mod 1.2.0, about 75 minutes):** 198 passed, 0 failed, 47 not seen yet. All 226 patches
+  and 64 features on. Seen for the first time: MissileApi.DecoyPull (408 missiles), a campaign battle (BattlePreparing/Started/Ended),
+  blockades, BlockInteracting, Repaired, Cram.ProjectileReleased, the test shell part in the ammo customiser. Not reached: hacking and
+  walkers (no designs set up yet), Jamming, a fired test shell, Lua, breadboard, a prefab paste, saving a game, TeamChanging, AvatarDied,
+  and the campaign-only and multiplayer events. No API errors in the log. Game errors, not ours: "There should never be a net change
+  after the assignment" 11 times from SupplyGroupProcessingModule.Equalise (the game's own sharing when every store in a supply group is
+  full; the API only reads MaterialChange there), and "'blockHealth' belongs in FtdModApi.content.json" is the deliberate mistake in the
+  TestTunables folder.
+
+### v0.30.1 Offline tests and in-game scenarios (written 2026-12-20, not yet run in game)
+- **No gameplay change.** The API only gained `InternalsVisibleTo FtdModApi.Tests` and internal refactors the tests need:
+  - The walker foot and balance rules moved out of WalkerEvents into `FootTracker` / `BalanceTracker` (Events/WalkerTracking.cs), unchanged.
+  - `CraftData.WriteInto` is the save merge, split out of the save postfix.
+  - `ModBreadboardComponent.Serialise` and `PatchChecker.Gather` are internal instead of private.
+  - Patch checker: 226/226 OK.
+- **Offline tests** (`Tools/ApiTests`, `RunTests.ps1` / `.cmd`, net8.0, about 2 s, report `FtdModApi_tests.txt`, git-ignored): 39 tests in 6 groups.
+  - **Blueprint safety.** The expected numbers are the ones the game logged on 4.4.4; an independent Python FNV-1a gave the same numbers.
+    - Content ids, checked against an independent FNV-1a over 5000 random ids. A real collision, found by search, is refused.
+    - Breadboard component guids, the breadboard settings text format (including a missing mod's component), and the craft data keys.
+    - Values of missing mods survive load and save (`CraftState` + `WriteInto`). The CraftData calls run on an uninitialised `Vehicle`.
+    - Mod save data: round trip, backup, empty save, damaged file.
+  - **Pipelines and events:**
+    - order by priority, then mod id, then the order added;
+    - a failing modifier switched off, with exactly 2 log lines;
+    - 4 threads running a pipeline while 3000 modifiers are added and removed;
+    - cancel, ignoreCancelled and Monitor handlers;
+    - events from a worker thread waiting for the main thread (MainThread.OnUpdate driven by reflection);
+    - mod-published pipelines and events.
+  - **Tunables:**
+    - Add, Multiply, Set and undo; limits; whole numbers and true/false values;
+    - changes waiting for a system that registers later;
+    - tunables.json, with its mistakes reported;
+    - the 456 game values and their descriptions (`TunableDescriptions.Load(null)` first; offline nothing loads them otherwise);
+    - the renamed 4.4.4 values, including the x12 scale.
+  - **ModNet and keybinds:** the exact bytes on the wire (format 1), damaged messages, key combos.
+  - **Walker tracking:** the single cases, and 20,000 random steps checking that planted and lifted always take turns.
+  - **The repository:**
+    - the version in FtdApi.cs, the csproj, plugin.json and CLAUDE.md;
+    - the test mod and example need this API or older;
+    - plugin.json files agree;
+    - every feature id is in the README, and the catalog has this version;
+    - every PatchSpec has a unique id, a known feature, a target and a hook;
+    - git tracks no game DLL, decompiled source or CLAUDE.local.md.
+  - Checked by breaking the code on purpose. A changed FNV seed failed 2 tests. Two changes to the foot rules each failed tests; the first
+    showed a gap (a foot already down that flickers), which now has its own test.
+  - The README feature table named five features in words instead of ids (Input.Keybinds, Lua.Functions, Breadboard.Components,
+    Net.ModNet, Craft.Data); the docs test found it, and those rows now give the ids.
+- **Test mod 1.3.0: scenarios** (Ctrl+Shift+R, single-player designer only). They are modelled on the game's own designer harness
+  `BrilliantSkies.Blocks.Gait.WalkerTrial`.
+  - Spawning and removing: `BlueprintFile.Load` + `BlueprintInitialisation.Run` (as the designer's Load menu does), then
+    `DestroyCompletely(Wiped)` + `ForceManager.DeleteForce`.
+  - Build tools are the player's own Command classes applied to the test craft, with each craft's own `undoRedo.Undo()`. Build mode is not
+    needed, and the player's history is not touched.
+  - Safety:
+    - test craft opt out of VehicleAutosave (it saves changed designer craft on the player's team after 60 s);
+    - a Harmony prefix stops `LuaBox.SaveScript` (it writes `<profile>\Lua\*.txt` on every SetText) for boxes on test craft while a scenario runs;
+    - a Harmony prefix on `AITargetManager.Engages` (detection thread) keeps test craft and every other craft from targeting each other while a scenario runs;
+    - the fight is on open sea at least 5 km from every craft that was already there, and missiles the test craft fired are removed with them;
+    - only craft the scenario spawned, their drones and pieces in their forces are removed;
+    - the run stops at once, removing nothing, if the game leaves the single-player designer or loads it again.
+  - Waits are in game time (GameTimer.TimeCache), so a pause doesn't time them out.
+  - Kept at 1x speed: above 1x the game lengthens the physics step, and it never runs craft above 1x itself.
+- **Review of the scenarios (independent agent, against the 4.4.4 source), all fixed before the first run:**
+  - The armour refit would have done nothing: refits pay from material on nearby craft of the same team (`ArmorRefitter.MaterialNear`, local
+    only), and a freshly spawned craft has none. Its undo would then have undone the previous step and removed a block, and the stale count
+    would have failed the paste check too.
+    - Fix: the test craft gets a half-full material storage block (which also keeps removed blocks' refunds from becoming resource dumps).
+    - Each tool's undo now runs only if the tool registered an undo entry, and every check reads its count again.
+  - The fight could still reach the player's craft from 5 km: the AI targets anything hostile it notices, and missiles look for a new
+    target once theirs is gone. Fixed with the Engages prefix and the missile clean-up.
+  - The debris rule ("new, of a new force, near the test craft") could have removed a craft the player loaded or spawned during a run.
+    Now only pieces in a test craft's own force count.
+  - The Lua guard was marked done before the patch was made, so a failed patch would have left Lua saving; it was also not limited to test craft.
+  - Smaller: subscriptions made before the `try`, counters raised on worker threads, a 277k-sample ground search (now a 250 m grid).
+  - Checked and fine:
+    - autosave timing, drones, one command per undo, EraseArea inclusive (10 blocks);
+    - an erase undo raises no PrefabPlaced, and a paste raises it once;
+    - the paste position, Replace, removing a foot on a leg, the Lua log text and the breadboard run;
+    - TeamChanged raised inside Force.SetTeam, the runner's dispose paths;
+    - WalkerTracking identical to the old inline code.
+

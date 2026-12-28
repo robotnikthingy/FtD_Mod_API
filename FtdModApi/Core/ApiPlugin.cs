@@ -100,6 +100,8 @@ namespace FtdModApi.Core
             ("Smoke", () => SmokeApi.Specs()),
             ("Detection signatures", () => DetectionApi.Specs()),
             ("Supply lines", () => CampaignApi.Specs()),
+            ("Walkers", () => WalkerApi.Specs()),
+            ("Missile countermeasures", () => MissileApi.Specs()),
         };
 
         internal static void AfterAllPluginsLoaded()
@@ -117,7 +119,10 @@ namespace FtdModApi.Core
             Features.Register(Features.ProjectileSource, "Tells launch modifiers which weapon family fired (APS, CRAM, simple, fragment).");
             Features.Register(Features.Explosion, "Modify damage and radius of every explosion.");
             Features.Register(Features.PierceShed, "Modify the damage piercing shells, lasers and particle beams shed into the blocks around their hole.");
-            Features.Register(Features.HackingRules, "Modify hacking strength per craft and how long a capture takes.");
+            Features.Register(Features.HackingRules, "Modify hacking strength per craft, how long a capture takes, and when a hack is held up (health and range limits).");
+            Features.Register(Features.WalkerPower, "Modify the power walkers' legs draw to hold the craft up.");
+            Features.Register(Features.MissileJamming, "Modify how strongly jammers and sensor scramblers interfere with each missile's guidance link.");
+            Features.Register(Features.MissileDecoys, "Modify how strongly decoys and flares pull each missile.");
             Features.Register(Features.SmokeObscuration, "Modify how much smoke blocks lasers and cameras; lay smoke clouds from code.");
             Features.Register(Features.DetectionSignatures, "Modify how far away each craft can be noticed, by kind of sensor (noise, radar, heat, sight, ...).");
             Features.Register(Features.SupplyLines, "Modify how much each campaign resource zone delivers.");
@@ -163,7 +168,7 @@ namespace FtdModApi.Core
             Features.Register(Features.EventAi, "Events.Ai: AI mainframe targets spotted/lost, primary target changes, movement/firing mode and behaviour/manoeuvre changes.");
             Features.Register(Features.EventDetection, "Events.Detection: first contact between craft, incoming missiles and shells spotted.");
             Features.Register(Features.EventHacking, "Events.Hacking: cables latching on (cancellable), progress, broken off, captures (cancellable).");
-            Features.Register(Features.EventWalkers, "Events.Walkers: FootPlanted.");
+            Features.Register(Features.EventWalkers, "Events.Walkers: feet planted and lifted, walkers losing and regaining their balance.");
             Features.Register(Features.EventLua, "Events.Lua: Lua script errors and log lines.");
             Features.Register(Features.LuaFunctions, "Mod functions in players' Lua scripts (Mods.<ModId>.<Function>).");
             Features.Register(Features.EventUi, "Events.Ui: windows opening (cancellable) and closing, block interaction (Q, cancellable).");

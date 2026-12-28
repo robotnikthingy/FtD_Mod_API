@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Offline tests for FtdModApi: the rules that need no running game (saved ids and formats, modifier pipelines, events,
+    tunables, ModNet data, key combos, walker tracking) and the repository's own consistency (versions, docs).
+    Loads the game's DLLs from the install, like the patch checker, but never starts the game. Run it with
+    RunTests.ps1 (or RunTests.cmd) in the src folder. It is not part of FtdModApi.sln, so the normal build never depends on it.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- .NET 8 (FtdModApi is netstandard2.1, which .NET Framework can't load). Runs on a newer .NET too. -->
+    <TargetFramework>net8.0</TargetFramework>
+    <!-- FtdModApi lets an assembly of this name see its internals (InternalsVisibleTo in FtdModApi.csproj). -->
+    <AssemblyName>FtdModApi.Tests</AssemblyName>
+    <RootNamespace>FtdModApiTests</RootNamespace>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <AppendTargetFrameworkToOutputPath>true</AppendTargetFrameworkToOutputPath>
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Built without copying into the game's Mods folder. -->
+    <ProjectReference Include="..\..\FtdModApi\FtdModApi.csproj" AdditionalProperties="FtdDeploy=false" />
+    <Reference Include="0Harmony"><HintPath>$(FtdHarmonyDll)</HintPath><Private>true</Private></Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Where the repository is, for the consistency tests (versions, README, catalog). Override with -src. -->
+    <AssemblyMetadata Include="SourceRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))" />
+  </ItemGroup>
+</Project>

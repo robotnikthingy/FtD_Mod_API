@@ -17,7 +17,7 @@ namespace FtdModApi
     public static class FtdApi
     {
         /// <summary>API version. Minor bumps add features; a major bump means something was removed or changed.</summary>
-        public static Version Version { get; } = new Version(0, 29, 1);
+        public static Version Version { get; } = new Version(0, 30, 1);
 
         /// <summary>Id the API uses for its own log lines and Harmony instance.</summary>
         public const string ModId = "FtdModApi";

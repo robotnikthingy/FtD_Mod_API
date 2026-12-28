@@ -37,7 +37,7 @@ namespace FtdModApiTest
             ["Resources"] = "campaign: gather, transfer or dump resources",
             ["Session"] = "save, load, pause, change game speed, quit",
             ["Hacking"] = "hit a damaged enemy (under 80% health) with a Hacking cable missile from 50 to 200 m and hold the cable",
-            ["Walkers"] = "spawn a walker with clampy feet, or close a clampy foot on the ground",
+            ["Walkers"] = "spawn a walker (a craft with a gait driver and clampy feet) and let it walk; push or drive it over to make it fall",
             ["Ui"] = "open and close windows; interact with a block (Q)",
             ["Input"] = "press a mod keybind (the report key counts)",
             ["ModNet"] = "multiplayer only: another player with FtdModApi joins or leaves"
@@ -147,6 +147,14 @@ namespace FtdModApiTest
             Observe(HackingApi.CaptureTime, "HackingApi.CaptureTime (hacking)", "open the Hacking tab of an AI mainframe, or hack a craft",
                 c => Finite(c.Seconds) && c.Seconds > 0 ? null : "seconds " + c.Seconds);
             Observe(BlockApi.MaxHealth, "BlockApi.MaxHealth (block health)", "spawn any craft");
+            Observe(HackingApi.Limits, "HackingApi.Limits (hacking)", "hack an enemy craft",
+                c => c.TargetHealth >= 0f && c.TargetHealth <= 1f && c.Range >= 0f ? null : "health " + c.TargetHealth + ", range " + c.Range);
+            Observe(WalkerApi.SupportPower, "WalkerApi.SupportPower (walkers)", "let a walker walk",
+                c => Finite(c.Power) && c.Power >= 0f && c.Joint != null ? null : "power " + c.Power);
+            Observe(MissileApi.Jamming, "MissileApi.Jamming (jammers)", "fire remote-guided missiles at a craft with a Directional ECM Jammer or Sensor scrambler",
+                c => Finite(c.Strength) && c.Strength >= 0f ? null : "strength " + c.Strength);
+            Observe(MissileApi.DecoyPull, "MissileApi.DecoyPull (missiles)", "fire any missile",
+                c => Finite(c.Pull) && c.Pull >= 0f && c.Missile != null ? null : "pull " + c.Pull);
         }
 
         private static bool Finite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);

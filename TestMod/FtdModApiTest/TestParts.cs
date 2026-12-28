@@ -170,8 +170,12 @@ namespace FtdModApiTest
             AddOutput("Out", "The same number");
         }
 
+        /// <summary>How often any Echo has run (the scenarios wait for it to go up).</summary>
+        internal static int Computed;
+
         protected override void Compute()
         {
+            Interlocked.Increment(ref Computed);
             double v = InNumber(0);
             Out(0, v);
             Report.Seen(TestParts.BoardGroup, "A mod component runs on a breadboard", $"on a {Kind} breadboard");

@@ -427,7 +427,7 @@ namespace FtdModApi
         }
 
         // The identity entries come first: the registered ones, or (for a missing mod's component) the saved ones.
-        private static string Serialise(Dictionary<string, string> identity, Dictionary<string, string> values)
+        internal static string Serialise(Dictionary<string, string> identity, Dictionary<string, string> values)
         {
             var sb = new StringBuilder();
             void Add(string k, string v)

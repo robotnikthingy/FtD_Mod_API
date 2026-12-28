@@ -12,8 +12,8 @@ namespace FtdModApiTest
     public class Plugin : GamePlugin_PostLoad
     {
         internal const string ModId = "FtdModApiTest";
-        internal static readonly Version TestModVersion = new Version(1, 1, 0);
-        internal static readonly Version RequiredApi = new Version(0, 29, 0);
+        internal static readonly Version TestModVersion = new Version(1, 3, 0);
+        internal static readonly Version RequiredApi = new Version(0, 30, 0);
 
         internal static ModLog Log { get; private set; }
         internal static TunableSystem TestSystem { get; private set; }
@@ -46,6 +46,7 @@ namespace FtdModApiTest
             LiveChecks.WatchProblems();
             LiveChecks.WatchModNet();
             LiveChecks.WatchAllEvents();
+            Scenarios.Register();
 
             // The report key, rebindable in the FtdModApi settings (Keybinds tab).
             Report.Run("Setup", "Keybind registered", () =>

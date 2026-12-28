@@ -99,6 +99,13 @@ namespace FtdModApi
             }
         }
     
+        /// <summary>Metres across a foot block (1 when unknown).</summary>
+        internal static int FootSize(Block foot)
+        {
+            var s = foot?.item?.SizeInfo;
+            return s == null ? 1 : Math.Max(1, s.SizePos.x + s.SizeNeg.x + 1);
+        }
+
         /// <summary>A prefab blueprint's name, or null when it has none.</summary>
         internal static string PrefabName(Blueprint prefab)
         {

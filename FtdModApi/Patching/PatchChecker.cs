@@ -339,7 +339,7 @@ namespace FtdModApi
             }
         }
 
-        private static IEnumerable<(string, List<PatchSpec>)> Gather(PatchCheckReport report)
+        internal static IEnumerable<(string, List<PatchSpec>)> Gather(PatchCheckReport report)
         {
             var groups = new List<(string, Func<IEnumerable<PatchSpec>>)>();
             try

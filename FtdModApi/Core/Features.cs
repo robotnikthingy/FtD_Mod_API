@@ -99,6 +99,9 @@ namespace FtdModApi
         public const string EventHacking = "Events.Hacking";
         public const string EventWalkers = "Events.Walkers";
         public const string HackingRules = "Hacking.Rules";
+        public const string WalkerPower = "Walkers.SupportPower";
+        public const string MissileJamming = "Missiles.Jamming";
+        public const string MissileDecoys = "Missiles.Decoys";
         public const string SmokeObscuration = "Smoke.Obscuration";
         public const string DetectionSignatures = "Detection.Signatures";
         public const string SupplyLines = "Campaign.SupplyLines";
