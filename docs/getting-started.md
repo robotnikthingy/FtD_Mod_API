@@ -62,7 +62,7 @@ A plain number replaces the value. `multiply` and `add` change it, and combine w
 default, is in `Mods\FtdModApi\FtdModApi_tunables.txt` after a launch.
 
 To hide or replace blocks, or add CRAM pellets and missile parts, add `FtdModApi.content.json`. See
-[Content in the README](../README.md#content) and the [data-only example](../Examples/ExampleDataOnlyMod). Block names and
+[Content](features/content.md) and the [data-only example](../Examples/ExampleDataOnlyMod). Block names and
 guids are listed in `FtdModApi_blocks.txt`; prefab and shell part names are in `FtdModApi_content.txt`. Read
 [Blueprint safety](blueprint-safety.md) before you replace anything.
 
@@ -182,11 +182,11 @@ If something is wrong, see [Troubleshooting](troubleshooting.md).
 
 - **Threads.** Damage modifiers and some events can run on several threads at once. Don't touch Unity objects there, and don't
   keep the `ctx` or `e` object. The Thread column in [All events](api/events.md#all-events) says which events do this. See also
-  [Threading and multiplayer](../README.md#threading-and-multiplayer).
+  [Threading and multiplayer](features/modifiers.md#threading-and-multiplayer).
 - **Multiplayer.** Everyone needs the same mods and settings. The Side column says which machines raise an event.
-- **Priorities.** `Add`, then `Multiply`, `Override`, `Clamp`, `Observe`. See [Priorities](../README.md#priorities).
+- **Priorities.** `Add`, then `Multiply`, `Override`, `Clamp`, `Observe`. See [Priorities](features/modifiers.md#priorities).
 - **Your own settings.** `Tunables.RegisterSystem` puts your numbers in the settings window. See
-  [Your own systems and values](../README.md#your-own-systems-and-values).
+  [Your own systems and values](features/tunables.md#your-own-systems-and-values).
 - **Licence.** Your mod can have any licence. The example mods are MIT, so you can copy from them. See
-  [Licence](../README.md#licence).
+  [Licence](licence.md).
 - **New parts, breadboard components or craft data.** Read [Blueprint safety](blueprint-safety.md) first.

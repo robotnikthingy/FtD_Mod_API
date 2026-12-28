@@ -14,6 +14,7 @@ namespace FtdModApiDocs
     /// <summary>
     /// Writes docs/api/*.md: every public type and member of FtdModApi with its XML comment, and a table of every event.
     /// Usage: FtdModApi.ApiDocs [--managed "path\to\From_The_Depths_Data\Managed"] [--src folder] [--check]
+    /// Or, to write docs/ as GitHub wiki pages (see WikiExport): --wiki folder [--branch name]
     /// </summary>
     internal static class Program
     {
@@ -23,7 +24,7 @@ namespace FtdModApiDocs
 
         private static int Main(string[] args)
         {
-            string managed = null, src = null;
+            string managed = null, src = null, wiki = null, branch = "main";
             bool check = false;
             for (int i = 0; i < args.Length; i++)
             {
@@ -32,11 +33,16 @@ namespace FtdModApiDocs
                     case "--managed" when i + 1 < args.Length: managed = args[++i]; break;
                     case "--src" when i + 1 < args.Length: src = args[++i]; break;
                     case "--check": check = true; break;
+                    case "--wiki" when i + 1 < args.Length: wiki = args[++i]; break;
+                    case "--branch" when i + 1 < args.Length: branch = args[++i]; break;
                     default:
-                        Console.Error.WriteLine("Unknown option: " + args[i] + " (use --managed <folder>, --src <folder>, --check)");
+                        Console.Error.WriteLine("Unknown option: " + args[i] + " (use --managed <folder>, --src <folder>, --check, --wiki <folder>, --branch <name>)");
                         return 2;
                 }
             }
+
+            src ??= typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().First(a => a.Key == "SourceRoot").Value;
+            if (wiki != null) return new WikiExport(src, branch).Write(wiki);
 
             _managed = managed ?? Environment.GetEnvironmentVariable("FTD_MANAGED") ?? DefaultManaged;
             if (!File.Exists(Path.Combine(_managed, "Ftd.dll")))
@@ -44,7 +50,6 @@ namespace FtdModApiDocs
                 Console.Error.WriteLine($"Ftd.dll was not found in \"{_managed}\". Pass the game's Managed folder with --managed.");
                 return 2;
             }
-            src ??= typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().First(a => a.Key == "SourceRoot").Value;
             AssemblyLoadContext.Default.Resolving += (context, name) =>
             {
                 if (name.Name == "mscorlib" || name.Name == "netstandard") return null;

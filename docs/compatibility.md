@@ -23,7 +23,7 @@ FtdApi.Require(new Version(0, 30, 0), "MyMod");
 ```
 
 It throws if the player's API is older, or has another major version. The game then lists your mod as failed, with the reason. Ask
-for the oldest version that has what you use. The feature list in the README notes when some parts were added.
+for the oldest version that has what you use. The [feature list](features/feature-list.md) and its pages note when some parts were added.
 
 ## Feature checks
 
@@ -55,7 +55,7 @@ to those. After a game update, list the game and API members your DLL uses that 
 ## Licence
 
 FtdModApi is under the LGPL v3.0, so a mod that uses it can have any licence. The example mods are under the MIT licence, so you can
-copy them. See [Licence](../README.md#licence) in the README.
+copy them. See [Licence](licence.md).
 
 ## Other mods
 

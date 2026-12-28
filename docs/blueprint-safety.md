@@ -39,5 +39,5 @@ So tell players to keep FtdModApi installed even if they remove your mod, and to
 
 ## More detail
 
-[Content](../README.md#content), [Breadboard components](../README.md#breadboard-components) and
-[Craft data and craft modules](../README.md#craft-data-and-craft-modules) in the README.
+[Content](features/content.md), [Breadboard components](features/breadboards.md) and
+[Craft data and craft modules](features/craft-data.md).

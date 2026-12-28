@@ -85,13 +85,13 @@ namespace FtdModApiTests
             return "game " + game;
         }
 
-        [Test("The README lists every feature id, and the catalog has an entry for this version")]
+        [Test("The feature list in docs lists every feature id, and the catalog has an entry for this version")]
         private static string Docs()
         {
-            var readme = File.ReadAllText(TestEnv.Repo("README.md"));
+            var list = File.ReadAllText(TestEnv.Repo("docs", "features", "feature-list.md"));
             var ids = FeatureIds();
-            var missing = ids.Where(id => readme.IndexOf("`" + id + "`", StringComparison.Ordinal) < 0).ToList();
-            Check.That(missing.Count == 0, "missing from the README: " + string.Join(", ", missing));
+            var missing = ids.Where(id => list.IndexOf("`" + id + "`", StringComparison.Ordinal) < 0).ToList();
+            Check.That(missing.Count == 0, "missing from docs/features/feature-list.md: " + string.Join(", ", missing));
             var catalog = File.ReadAllText(TestEnv.Repo("docs", "catalog.md"));
             Check.That(catalog.Contains("### v" + FtdApi.Version), $"docs/catalog.md has no '### v{FtdApi.Version}' entry");
             return $"{ids.Count} feature ids; catalog entry v{FtdApi.Version}";
