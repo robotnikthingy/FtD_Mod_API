@@ -8,12 +8,19 @@ A shared modding API for From The Depths. FtdModApi owns the Harmony patches. Ot
   instead of every mod crashing or silently doing nothing.
 - Mods don't copy whole game methods into prefixes or ship their own Harmony.
 
-Built against FtD **4.4.4**.
+Built for FtD **4.4.4**. Also checked offline against 4.4.5 (every patch fits and the offline tests pass), but not yet played on it.
+
+**Documentation:** [Getting started](docs/getting-started.md) ·
+[API reference](docs/api/README.md) ·
+[All events](docs/api/events.md#all-events) ·
+[Blueprint safety](docs/blueprint-safety.md) ·
+[Compatibility](docs/compatibility.md) ·
+[Troubleshooting](docs/troubleshooting.md)
 
 ## Layout
 
 ```
-src/
+FtD_Mod_API/
   Directory.Build.props      shared settings: game path, target framework, game references
   FtdModApi.sln
   FtdModApi/                 the API mod
@@ -36,6 +43,8 @@ src/
   TestMod/FtdModApiTest      the API test mod: checks every feature and writes a pass/fail report
   Tools/PatchChecker         offline patch checker (RunPatchChecker.ps1 / .cmd)
   Tools/ApiTests             offline tests: the API's rules, without the game (RunTests.ps1 / .cmd)
+  Tools/ApiDocs              writes docs/api from the XML comments (RunApiDocs.ps1)
+  docs/                      guides and the API reference
 ```
 
 ## Building
@@ -43,7 +52,8 @@ src/
 Requires the .NET SDK (6 or later).
 
 ```
-cd src
+git clone https://github.com/robotnikthingy/FtD_Mod_API.git
+cd FtD_Mod_API
 dotnet build -c Release
 ```
 
@@ -66,7 +76,7 @@ shows a one-line status.
 4. Register in `OnLoad`:
 
 ```csharp
-FtdApi.Require(new Version(0, 1, 0), "MyMod");
+FtdApi.Require(new Version(0, 30, 0), "MyMod");
 
 DamageApi.ProjectileLaunch.Add("MyMod", ctx =>
 {
@@ -81,7 +91,7 @@ DamageApi.Block.Add("MyMod", ctx =>
 });
 ```
 
-See `Examples/ExampleBalanceMod` for a complete mod.
+See [Getting started](docs/getting-started.md) for the project file and a full first mod, and `Examples/ExampleBalanceMod` for a larger one.
 
 ### Priorities
 
@@ -655,7 +665,7 @@ sync.SendToHost(new ModNetWriter().Write(1.5f));     // from any machine
 After a From The Depths update, run the patch checker before launching the game:
 
 ```
-.\RunPatchChecker.ps1        (PowerShell, in the src folder)
+.\RunPatchChecker.ps1        (PowerShell, in the repository's main folder)
 RunPatchChecker.cmd           (Command Prompt)
 ```
 
@@ -691,7 +701,7 @@ The rules that don't need a running game are checked by a test program that load
 checker) and takes about 2 seconds:
 
 ```
-.\RunTests.ps1        (PowerShell, in the src folder)
+.\RunTests.ps1        (PowerShell, in the repository's main folder)
 RunTests.cmd           (Command Prompt)
 ```
 
@@ -716,6 +726,16 @@ when it couldn't run, 3 when it didn't build). It checks:
   id and a known feature, and git tracks no game DLL or decompiled source.
 
 Run it after every change, and the patch checker after every change to a patch. Neither replaces a run in game.
+
+### Updating the API reference
+
+`docs/api` is written from the XML comments in the code. After changing a public type, member or comment, run:
+
+```
+.\RunApiDocs.ps1        (PowerShell, in the repository's main folder)
+```
+
+Add `--check` to only test whether the pages are up to date (exit code 1 when they aren't).
 
 ### Testing the API in game (FtdModApiTest)
 
@@ -852,3 +872,7 @@ CRAM shell types). The last step is a test mod that exercises the API and report
 ### After the first release
 
 - **Custom APS payloads**: done in v0.28 (`ShellPartDefinition.Payload`).
+
+## Licence
+
+FtdModApi is under the [GNU General Public License v3.0](LICENSE). It includes Harmony 2.2.2, which is under the MIT licence.
