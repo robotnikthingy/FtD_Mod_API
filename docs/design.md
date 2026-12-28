@@ -1,10 +1,10 @@
 > **This document describes game 4.3.4.** For what changed in 4.4.4, see the last entry of `catalog.md`.
 >
-> Copy of the claude.ai project doc `claude/ftd-modapi-design.md` (2026-11-05). Its Milestones list stops at v0.15; for v0.16 and later see the status log at the end of `catalog.md`.
+> The Milestones list stops at v0.15; for v0.16 and later see the status log at the end of `catalog.md`.
 
 # FtdModApi: design notes and game research (FtD 4.3.4)
 
-Source: this repository (see README.md). v0.1–v0.6 are confirmed working in game (2026-10-10). All patches applied (including 28 + 4 shell-part behaviour methods), all 16 features are Available, there are 397 tunables, and the Core_* folders hold 1,950 blocks. Verified examples: the "Dense solid body" shell part (selectable, survives save/reload), Dense HE CRAM pellets, and the Heavy HE warhead and Light reinforced body missile parts. Test setup: only FtdModApi is in Mods; the other downloaded mods were moved to `Documents\From The Depths\Mods_Example` for reference.
+Source: this repository (see README.md). v0.1–v0.6 are confirmed working in game (2026-10-10). All patches applied (including 28 + 4 shell-part behaviour methods), all 16 features are Available, there are 397 tunables, and the Core_* folders hold 1,950 blocks. Verified examples: the "Dense solid body" shell part (selectable, survives save/reload), Dense HE CRAM pellets, and the Heavy HE warhead and Light reinforced body missile parts.
 
 ## Target mods and requests (these drive the API's priorities)
 1. **Content packs**: new APS shell parts (done in v0.4), new missile parts and new CRAM shell types. Mods add them through the API and do not patch the game's hard-coded lists.
@@ -202,7 +202,7 @@ The cap is hard-coded in about 8 places. Each needs its own verified patch, all 
 8c. (done, v0.12, verified: 131 verbose lines, status shows on) Verbose logging switch and verbose lines across the API (see Logging conventions).
 9. (done, v0.13, verified in game: menu opens) In-game settings menu: `SettingsUi` (`ConsoleUi` with Game values / Mod values / Changed / About tabs; group dropdown, search, table with Default / Current / Player Value / Clear). Opened by Ctrl+Shift+M (`GameEvents.UpdateEvent`, no patch) or Settings > Mod settings (prefix on `MainMenuAbstractTab.Done`). `PlayerValues` applies each value as a Set at priority int.MaxValue under owner "Player"; Default / Current / Player Value columns; player values override everything and are saved to `Documents/From The Depths/FtdModApi.player.json`.
 9a. (done, v0.14, verified in game) Player-facing descriptions for all 454 game values in the menu tooltips (embedded resource, `Tunables.Describe`, `FtdModApi.descriptions.json`), `TunableInfo.Note`, and the APS gauge cap as menu value `FtdModApi.ApsMaxGaugeMm`.
-9b. (built, v0.15, awaiting build and in-game test: framework, Constructs, Blocks, Ticks, BuildMode events) Event system, Spigot-style: Pre (cancellable) and Post events across constructs, blocks, weapons, projectiles, resources, campaign, session, player, AI, UI, scripting, plus construct modules, Lua functions, breadboard components and ModNet. Research and catalog: `claude/ftd-modapi-events-catalog.md`. Replaces the narrower "construct lifecycle events" item below.
+9b. (built, v0.15, awaiting build and in-game test: framework, Constructs, Blocks, Ticks, BuildMode events) Event system, Spigot-style: Pre (cancellable) and Post events across constructs, blocks, weapons, projectiles, resources, campaign, session, player, AI, UI, scripting, plus construct modules, Lua functions, breadboard components and ModNet. Research and catalog: `catalog.md`. Replaces the narrower "construct lifecycle events" item below.
 10. Optional: block pasting hidden blocks from blueprints. Construct lifecycle events, offline patch-target checker.
 11. Steam Workshop release (API only; examples excluded).
 12. After release: custom APS shell payloads.

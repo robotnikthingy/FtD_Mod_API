@@ -1,4 +1,4 @@
-> Copy of the claude.ai project doc `claude/ftd-modapi-events-catalog.md` (2026-11-05). Sections 4 and later are the running status log: append a short entry after each change and test.
+> Sections 4 and later are the running status log: append a short entry after each change and test.
 
 # FtdModApi event system: research and catalog (FtD 4.3.4)
 
