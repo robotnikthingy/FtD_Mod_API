@@ -187,4 +187,6 @@ If something is wrong, see [Troubleshooting](troubleshooting.md).
 - **Priorities.** `Add`, then `Multiply`, `Override`, `Clamp`, `Observe`. See [Priorities](../README.md#priorities).
 - **Your own settings.** `Tunables.RegisterSystem` puts your numbers in the settings window. See
   [Your own systems and values](../README.md#your-own-systems-and-values).
+- **Licence.** Your mod can have any licence. The example mods are MIT, so you can copy from them. See
+  [Licence](../README.md#licence).
 - **New parts, breadboard components or craft data.** Read [Blueprint safety](blueprint-safety.md) first.

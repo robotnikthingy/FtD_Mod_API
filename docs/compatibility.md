@@ -52,6 +52,11 @@ to those. After a game update, list the game and API members your DLL uses that 
 .\RunPatchChecker.ps1 --mod "<path>\MyMod.dll"
 ```
 
+## Licence
+
+FtdModApi is under the LGPL v3.0, so a mod that uses it can have any licence. The example mods are under the MIT licence, so you can
+copy them. See [Licence](../README.md#licence) in the README.
+
 ## Other mods
 
 - Mods that use the API can change the same value. Their changes are applied in priority order, whatever order the mods load in.
